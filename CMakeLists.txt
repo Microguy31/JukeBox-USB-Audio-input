@@ -1,0 +1,72 @@
+cmake_minimum_required(VERSION 3.13)
+
+# ---------------------------------------------------------------------------
+# JukeBox USB Audio Input — module d'entrée audio USB à base de RP2350
+#
+# v1 : une entrée S/PDIF -> carte son USB "enregistrement" (UAC1, 24 bits,
+#      44,1 / 48 / 88,2 / 96 kHz), sans pilote sous Linux.
+# ---------------------------------------------------------------------------
+
+# Carte cible : pico2 = RP2350A générique (convient à la TENSTAR RP2350-USB).
+set(PICO_BOARD pico2 CACHE STRING "Carte cible (pico-sdk)")
+
+include(pico_sdk_import.cmake)
+
+project(jukebox_usb_audio_input C CXX ASM)
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_CXX_STANDARD 17)
+
+pico_sdk_init()
+
+# --- Options matérielles (modifiables avec -D... à la configuration) -------
+set(JBI_SPDIF_RX_PIN 15 CACHE STRING "GPIO de l'entrée S/PDIF (sortie du récepteur Toslink)")
+set(JBI_STATUS_LED_PIN -1 CACHE STRING "GPIO d'une LED d'état (-1 = pas de LED)")
+option(JBI_DEBUG_UART "Messages de debug sur l'UART0 (GP0 = TX, 115200 bauds)" OFF)
+
+# --- Bibliothèque S/PDIF d'Elehobica (sous-module, licence BSD-2) ----------
+# Son CMakeLists déclare une dépendance vers pico_audio_32b (bibliothèque I2S
+# de ses exemples) dont spdif_rx.c n'a pas besoin : une cible vide suffit.
+if (NOT TARGET pico_audio_32b)
+    add_library(pico_audio_32b INTERFACE)
+endif()
+add_subdirectory(lib/pico_spdif_rx)
+
+# --- Firmware ---------------------------------------------------------------
+add_executable(jukebox_usb_audio_input
+    src/main.c
+    src/spdif_input.c
+    src/uac1_capture.c
+    src/usb_descriptors.c
+)
+
+target_include_directories(jukebox_usb_audio_input PRIVATE
+    ${CMAKE_CURRENT_LIST_DIR}/src
+)
+
+target_compile_definitions(jukebox_usb_audio_input PRIVATE
+    JBI_SPDIF_RX_PIN=${JBI_SPDIF_RX_PIN}
+    JBI_STATUS_LED_PIN=${JBI_STATUS_LED_PIN}
+)
+
+target_compile_options(jukebox_usb_audio_input PRIVATE -Wall -Wextra)
+
+target_link_libraries(jukebox_usb_audio_input
+    pico_stdlib
+    pico_unique_id
+    tinyusb_device
+    pico_spdif_rx
+)
+
+# Pas de stdio USB : l'USB est entièrement pris par la carte son.
+pico_enable_stdio_usb(jukebox_usb_audio_input 0)
+if (JBI_DEBUG_UART)
+    pico_enable_stdio_uart(jukebox_usb_audio_input 1)
+    target_compile_definitions(jukebox_usb_audio_input PRIVATE JBI_DEBUG=1)
+else()
+    pico_enable_stdio_uart(jukebox_usb_audio_input 0)
+endif()
+
+pico_set_program_name(jukebox_usb_audio_input "JukeBox USB Audio Input")
+pico_set_program_version(jukebox_usb_audio_input "0.1.0")
+
+pico_add_extra_outputs(jukebox_usb_audio_input)
