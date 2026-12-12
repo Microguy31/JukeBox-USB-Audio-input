@@ -20,7 +20,9 @@ pico_sdk_init()
 
 # --- Options matérielles (modifiables avec -D... à la configuration) -------
 set(JBI_SPDIF_RX_PIN 15 CACHE STRING "GPIO de l'entrée S/PDIF (sortie du récepteur Toslink)")
-set(JBI_STATUS_LED_PIN -1 CACHE STRING "GPIO d'une LED d'état (-1 = pas de LED)")
+set(JBI_STATUS_LED_PIN 22 CACHE STRING "GPIO de la LED RGB WS2812 d'état (-1 = pas de LED)")
+set(JBI_STATUS_LED_BRIGHTNESS 32 CACHE STRING "Luminosité max de la LED d'état (1..255)")
+option(JBI_STATUS_LED_RGB_ORDER "LED en ordre R,V,B (par défaut V,R,B, l'ordre WS2812)" OFF)
 option(JBI_DEBUG_UART "Messages de debug sur l'UART0 (GP0 = TX, 115200 bauds)" OFF)
 
 # --- Bibliothèque S/PDIF d'Elehobica (sous-module, licence BSD-2) ----------
@@ -35,17 +37,28 @@ add_subdirectory(lib/pico_spdif_rx)
 add_executable(jukebox_usb_audio_input
     src/main.c
     src/spdif_input.c
+    src/status_led.c
     src/uac1_capture.c
     src/usb_descriptors.c
 )
+
+pico_generate_pio_header(jukebox_usb_audio_input ${CMAKE_CURRENT_LIST_DIR}/src/ws2812.pio)
 
 target_include_directories(jukebox_usb_audio_input PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}/src
 )
 
+if (JBI_STATUS_LED_RGB_ORDER)
+    set(JBI_LED_ORDER 1)
+else()
+    set(JBI_LED_ORDER 0)
+endif()
+
 target_compile_definitions(jukebox_usb_audio_input PRIVATE
     JBI_SPDIF_RX_PIN=${JBI_SPDIF_RX_PIN}
     JBI_STATUS_LED_PIN=${JBI_STATUS_LED_PIN}
+    JBI_STATUS_LED_BRIGHTNESS=${JBI_STATUS_LED_BRIGHTNESS}
+    JBI_STATUS_LED_RGB_ORDER=${JBI_LED_ORDER}
 )
 
 target_compile_options(jukebox_usb_audio_input PRIVATE -Wall -Wextra)
@@ -53,6 +66,7 @@ target_compile_options(jukebox_usb_audio_input PRIVATE -Wall -Wextra)
 target_link_libraries(jukebox_usb_audio_input
     pico_stdlib
     pico_unique_id
+    hardware_pio
     tinyusb_device
     pico_spdif_rx
 )

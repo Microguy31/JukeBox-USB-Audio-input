@@ -14,7 +14,15 @@
 #endif
 
 #ifndef JBI_STATUS_LED_PIN
-#define JBI_STATUS_LED_PIN      (-1)    /* -1 = pas de LED d'état */
+#define JBI_STATUS_LED_PIN      22      /* LED RGB WS2812 de la TENSTAR ; -1 = aucune */
+#endif
+
+#ifndef JBI_STATUS_LED_BRIGHTNESS
+#define JBI_STATUS_LED_BRIGHTNESS  32   /* luminosité max, 1..255 (WS2812 très lumineuse) */
+#endif
+
+#ifndef JBI_STATUS_LED_RGB_ORDER
+#define JBI_STATUS_LED_RGB_ORDER   0    /* 1 si la LED attend R,V,B au lieu de V,R,B */
 #endif
 
 /* ---- Identité USB -------------------------------------------------------- */

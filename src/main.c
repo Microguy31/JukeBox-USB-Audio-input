@@ -7,49 +7,17 @@
  * (GP15) présentée à l'hôte comme une carte son USB d'enregistrement
  * (UAC1, 2 voies, 24 bits, 44,1 / 48 / 88,2 / 96 kHz), sans pilote.
  *
- * LED d'état (si JBI_STATUS_LED_PIN >= 0) :
- *   éteinte          pas de signal S/PDIF
- *   clignote lent    signal présent, mais l'hôte n'enregistre pas, ou à une
- *                    autre fréquence que la source
- *   clignote rapide  flux non-audio (Dolby / DTS) : coupé
- *   allumée          le son part vers l'hôte
+ * La LED RGB (GPIO 22) indique l'état de la réception et la fréquence :
+ * voir status_led.c.
  */
 #include "pico/stdlib.h"
 #include "tusb.h"
 
 #include "config.h"
 #include "spdif_input.h"
+#include "status_led.h"
 #include "uac1_capture.h"
 #include "usb_descriptors.h"
-
-/* ------------------------------------------------------------------------ */
-/* LED d'état                                                               */
-/* ------------------------------------------------------------------------ */
-#if JBI_STATUS_LED_PIN >= 0
-static void status_led_init(void) {
-    gpio_init(JBI_STATUS_LED_PIN);
-    gpio_set_dir(JBI_STATUS_LED_PIN, GPIO_OUT);
-    gpio_put(JBI_STATUS_LED_PIN, 0);
-}
-
-static void status_led_task(void) {
-    uint32_t ms = to_ms_since_boot(get_absolute_time());
-    bool on;
-    if (spdif_input_rate() == 0) {
-        on = false;
-    } else if (!spdif_input_is_pcm()) {
-        on = (ms / 100u) & 1u;          /* rapide : 5 Hz */
-    } else if (!uac1_capture_is_live()) {
-        on = (ms / 500u) & 1u;          /* lent : 1 Hz */
-    } else {
-        on = true;
-    }
-    gpio_put(JBI_STATUS_LED_PIN, on);
-}
-#else
-static inline void status_led_init(void) {}
-static inline void status_led_task(void) {}
-#endif
 
 /* ------------------------------------------------------------------------ */
 /* Debug : résumé périodique sur l'UART                                     */
@@ -87,7 +55,7 @@ int main(void) {
     while (true) {
         tud_task();                     /* USB : requêtes et paquets audio */
         spdif_input_task();             /* S/PDIF : état + transfert vers l'USB */
-        status_led_task();
+        status_led_task();              /* LED : couleur selon l'état */
         debug_task();
     }
 }

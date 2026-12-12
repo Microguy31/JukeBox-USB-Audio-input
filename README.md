@@ -14,7 +14,7 @@ Firmware épuré, construit à partir de briques de [DSPi](https://github.com/We
   - si l'hôte enregistre à une autre fréquence que la source, le module envoie du **silence** au débit demandé (jamais de son à la mauvaise vitesse) ;
   - un flux **non-PCM** (Dolby Digital, DTS…) est **coupé**.
 
-Prévu ensuite, petit à petit : entrée analogique (WM8782 en I2S), sélection de source par boutons et depuis la X96, LED et relais.
+Prévu ensuite, petit à petit : entrée analogique (WM8782 en I2S), sélection de source par boutons et depuis la X96, LED de source et relais.
 
 ## Câblage
 
@@ -26,14 +26,31 @@ Prévu ensuite, petit à petit : entrée analogique (WM8782 en I2S), sélection 
 
 Alimente le récepteur en **3,3 V** si possible (DLR1160, PLR135…). S'il ne fonctionne qu'en 5 V (TORX147…), mets un pont diviseur sur la ligne de données (par exemple 1 kΩ en série et 2,2 kΩ vers la masse) : la tolérance 5 V des GPIO n'est garantie que sur les RP2350 récents (stepping A4), et seulement carte alimentée.
 
-**LED d'état** (facultative) : une LED + résistance sur un GPIO, déclarée à la compilation avec `-DJBI_STATUS_LED_PIN=<gpio>`.
+## LED d'état
+
+La LED RGB WS2812 de la TENSTAR RP2350-USB (GPIO 22) indique l'état de la réception et la fréquence de la source.
 
 | LED | Signification |
 |---|---|
-| éteinte | pas de signal S/PDIF |
-| clignote lentement (1 Hz) | signal présent, mais l'hôte n'enregistre pas, ou à une autre fréquence que la source |
-| clignote vite (5 Hz) | flux non-PCM (Dolby, DTS…) : coupé |
-| allumée | le son part vers l'hôte |
+| blanc, clignote lentement | l'USB n'est pas encore reconnu par l'hôte |
+| éteinte | USB en veille |
+| rouge faible, fixe | pas de signal S/PDIF |
+| orange, clignote vite | flux non-PCM (Dolby, DTS…) : coupé |
+| **couleur de la fréquence**, fixe | le son part vers l'hôte |
+| couleur de la fréquence, clignote lentement | signal présent, mais l'hôte n'enregistre pas |
+| couleur de la fréquence, alterne avec du rouge | l'hôte enregistre à une autre fréquence que la source : il reçoit du silence |
+
+Couleur de la fréquence de la source :
+
+| Fréquence | Couleur |
+|---|---|
+| 44,1 kHz | vert |
+| 48 kHz | bleu |
+| 88,2 kHz | cyan |
+| 96 kHz | violet |
+| autre (non prise en charge) | jaune |
+
+Si le rouge et le vert sont inversés, ta LED attend l'ordre R,V,B : recompile avec `-DJBI_STATUS_LED_RGB_ORDER=ON`.
 
 ## Compiler
 
@@ -56,7 +73,9 @@ Options de configuration (à ajouter à la commande `cmake -B build …`) :
 | Option | Défaut | Rôle |
 |---|---|---|
 | `-DJBI_SPDIF_RX_PIN=<gpio>` | 15 | broche de l'entrée S/PDIF |
-| `-DJBI_STATUS_LED_PIN=<gpio>` | -1 (aucune) | LED d'état |
+| `-DJBI_STATUS_LED_PIN=<gpio>` | 22 | LED RGB WS2812 d'état (-1 = aucune) |
+| `-DJBI_STATUS_LED_BRIGHTNESS=<1..255>` | 32 | luminosité maximale de la LED |
+| `-DJBI_STATUS_LED_RGB_ORDER=ON` | OFF | LED en ordre R,V,B au lieu de V,R,B |
 | `-DJBI_DEBUG_UART=ON` | OFF | messages de debug sur l'UART0 (GP0 = TX, 115200 bauds) |
 
 ## Flasher
@@ -89,7 +108,7 @@ Maintiens le bouton **BOOT** en branchant la carte : un lecteur `RP2350` appara�
    arecord -D hw:JukeBoxInput -f S24_3LE -c 2 -r 44100 | aplay
    ```
 
-4. **Vérifier la sécurité** : enregistre à 48000 avec une source à 44,1 kHz, tu dois obtenir du silence (et la LED clignote lentement).
+4. **Vérifier la sécurité** : enregistre à 48000 avec une source à 44,1 kHz. Tu dois obtenir du silence, et la LED alterne vert et rouge.
 
 En cas de souci, compile avec `-DJBI_DEBUG_UART=ON` et branche un adaptateur USB-série sur GP0 (TX) et GND : le module y décrit le verrouillage S/PDIF, la fréquence demandée par l'hôte, et toutes les 5 s un résumé (débordements, tampon vide).
 
@@ -104,3 +123,4 @@ Le numéro de série USB est l'identifiant unique de la flash : il diffère d'un
 - Ce projet est sous licence **GPL-3.0** (voir `LICENSE`).
 - `src/uac1_capture.c` et la structure des descripteurs USB dérivent de **DSPi** de WeebLabs (GPL-3.0-or-later).
 - Le décodage S/PDIF utilise **pico_spdif_rx** d'Elehobica (BSD-2-Clause), en sous-module dans `lib/pico_spdif_rx` (version v0.9.4).
+- Le programme PIO de la LED (`src/ws2812.pio`) vient de **pico-examples** de Raspberry Pi (BSD-3-Clause).
