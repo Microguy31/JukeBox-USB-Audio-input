@@ -1,0 +1,22 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/*
+ * spdif_input.h — entrée S/PDIF (bibliothèque pico_spdif_rx d'Elehobica)
+ */
+#ifndef JBI_SPDIF_INPUT_H
+#define JBI_SPDIF_INPUT_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+/* Démarre le récepteur sur la broche donnée (PIO0, DMA 0 et 1). */
+void spdif_input_init(uint8_t data_pin);
+
+/* À appeler en boucle : suit l'état du signal et transfère l'audio reçu
+ * vers la carte son USB. */
+void spdif_input_task(void);
+
+/* État courant, pour la LED et le debug. */
+uint32_t spdif_input_rate(void);    /* Hz, 0 = pas de signal verrouillé */
+bool     spdif_input_is_pcm(void);  /* false si flux non-audio (Dolby, DTS...) */
+
+#endif /* JBI_SPDIF_INPUT_H */
