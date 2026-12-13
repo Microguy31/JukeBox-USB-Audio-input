@@ -1,0 +1,55 @@
+;
+; i2s_rx_slave.pio — réception I2S esclave : l'ADC (WM8782 en maître) fournit
+; BCLK et LRCLK, le RP2350 ne fait qu'échantillonner.
+;
+; Dérivé du programme audio_i2s_rx_slave_checked de DSPi (i2s_input.pio,
+; WeebLabs, GPL-3.0-or-later).
+;
+; Trame I2S de 64 BCLK (32 par voie, BCLK = 64 fs comme le WM8782 en maître),
+; données 24 bits cadrées à gauche dans des mots de 32 bits, bit de poids fort
+; d'abord. Le cadrage est revérifié à chaque trame sur LRCLK :
+;   bit 63 : LRCLK doit encore être haut ;
+;   bit 64 : LRCLK doit être redescendu.
+; En cas de glissement (impulsion parasite, horloge coupée puis relancée), le
+; programme lève l'IRQ 7 du PIO et se recale sur le front descendant suivant
+; de LRCLK, en complétant le mot en cours pour garder l'alternance stricte
+; gauche / droite des mots poussés (les voies ne peuvent jamais s'inverser).
+;
+; Convention : « wait gpio 0 » = BCLK et « wait gpio 1 » = LRCLK ; les vrais
+; numéros de broches sont écrits dans une copie du programme au chargement
+; (i2s_input.c). La broche JMP doit être LRCLK.
+;
+
+.program i2s_rx_slave
+
+public entry_point:
+    wait 1 gpio 1               ; [LRCLK] on part d'une voie droite...
+    wait 0 gpio 1               ; [LRCLK] ...front descendant : début de trame
+    wait 0 gpio 0               ; [BCLK]
+    wait 1 gpio 0               ; [BCLK] ce front porte le dernier bit droit
+.wrap_target
+    set x, 30                   ; 31 paires = bits 1 à 62
+bitpair:
+    wait 0 gpio 0               ; [BCLK]
+    wait 1 gpio 0               ; [BCLK] front montant : donnée stable
+    in pins, 1                  ; bit impair (poussée auto au bit 32 = mot gauche)
+    wait 0 gpio 0               ; [BCLK]
+    wait 1 gpio 0               ; [BCLK]
+    in pins, 1                  ; bit pair
+    jmp x-- bitpair
+    wait 0 gpio 0               ; [BCLK]
+    wait 1 gpio 0               ; [BCLK]
+    in pins, 1                  ; bit 63
+    jmp pin bit64               ; LRCLK haut : cadrage correct
+    jmp resync_fill             ; LRCLK déjà bas : glissement
+bit64:
+    wait 0 gpio 0               ; [BCLK]
+    wait 1 gpio 0               ; [BCLK]
+    in pins, 1                  ; bit 64 (poussée auto = mot droit)
+    jmp pin resync              ; LRCLK encore haut : glissement
+.wrap
+resync_fill:
+    in null, 1                  ; complète et pousse le mot droit en cours
+resync:
+    irq 7                       ; signale le glissement au logiciel
+    jmp entry_point             ; recadrage sur la trame suivante

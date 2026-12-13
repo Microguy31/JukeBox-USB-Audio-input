@@ -5,7 +5,7 @@
  * Dérivé de loopback.c de DSPi (https://github.com/WeebLabs/DSPi,
  * WeebLabs, GPL-3.0-or-later) : même pilote de classe UAC1 sur TinyUSB et
  * même asservissement par taille de paquet. Changements :
- *   - la source est une entrée (S/PDIF) et non la sortie du DSP ;
+ *   - la source est une entrée (S/PDIF ou I2S) et non la sortie du DSP ;
  *   - 44,1 / 48 / 88,2 / 96 kHz (paquets jusqu'à 600 octets) ;
  *   - la fréquence demandée par l'hôte est mémorisée : si elle diffère de
  *     celle de la source (ou si la source n'est pas du PCM), le module envoie
@@ -14,7 +14,8 @@
  *     de 192 trames).
  *
  * Chaîne :
- *   spdif_input.c -> uac1_capture_push_spdif() -> anneau SPSC
+ *   spdif_input.c / i2s_input.c -> uac1_capture_push_spdif() / _push_i2s()
+ *     -> anneau SPSC
  *     -> asservissement (fill_packet, une fois par trame USB de 1 ms)
  *       -> endpoint isochrone IN asynchrone 0x81 -> hôte
  *
@@ -80,6 +81,7 @@ static struct {
 } cap;
 
 static uint32_t host_rate   = 48000;   /* fréquence choisie par l'hôte (SET_CUR) */
+static uint8_t  src_id      = 0;       /* source choisie */
 static uint32_t src_rate    = 0;       /* fréquence de la source */
 static bool     src_valid   = false;   /* source PCM exploitable */
 static bool     live        = false;   /* le vrai son part vers l'hôte */
@@ -110,7 +112,15 @@ static void update_live(void) {
 /* ------------------------------------------------------------------------ */
 /* API                                                                      */
 /* ------------------------------------------------------------------------ */
-void uac1_capture_set_source(uint32_t rate, bool valid) {
+void uac1_capture_set_source(uint8_t source_id, uint32_t rate, bool valid) {
+    if (source_id != src_id) {
+        /* Changement de source : on coupe (vidage du tampon), puis on repart
+         * avec la nouvelle source ci-dessous. */
+        src_id = source_id;
+        src_rate = 0;
+        src_valid = false;
+        update_live();
+    }
     if (rate != src_rate || valid != src_valid) {
         src_rate = rate;
         src_valid = valid;
@@ -135,6 +145,25 @@ void __not_in_flash_func(uac1_capture_push_spdif)(const uint32_t *subframes, uin
         h++;
     }
     ring_head = h;                      /* publié après les écritures */
+}
+
+void __not_in_flash_func(uac1_capture_push_i2s)(const uint32_t *words, uint32_t frames) {
+    if (!live) return;
+
+    uint32_t h = ring_head;
+    uint32_t t = ring_tail;
+    for (uint32_t i = 0; i < frames; i++) {
+        if ((h - t) >= RING_FRAMES) {
+            overflow_count += frames - i;
+            break;
+        }
+        uint32_t idx = (h & RING_MASK) * 2u;
+        /* bits 31..8 = échantillon 24 bits -> int32 signé sur 24 bits */
+        ring[idx]     = ((int32_t)words[2u * i])      >> 8;
+        ring[idx + 1] = ((int32_t)words[2u * i + 1u]) >> 8;
+        h++;
+    }
+    ring_head = h;
 }
 
 bool     uac1_capture_is_streaming(void)   { return cap.cur_alt == 1; }

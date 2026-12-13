@@ -25,6 +25,18 @@ bool jbi_rate_is_supported(uint32_t rate) {
     return false;
 }
 
+uint32_t jbi_snap_rate(uint32_t measured_hz) {
+    static const uint32_t standard[] = {
+        32000, 44100, 48000, 64000, 88200, 96000, 176400, 192000
+    };
+    for (unsigned i = 0; i < TU_ARRAY_SIZE(standard); i++) {
+        uint32_t f = standard[i];
+        uint32_t tol = f / 100u;                    /* 1 % */
+        if (measured_hz + tol >= f && measured_hz <= f + tol) return f;
+    }
+    return 0;
+}
+
 /* ------------------------------------------------------------------------ */
 /* Descripteur de périphérique                                              */
 /* ------------------------------------------------------------------------ */

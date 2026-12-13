@@ -84,4 +84,10 @@ void usb_descriptors_init_serial(void);
 extern const uint32_t jbi_supported_rates[JBI_NUM_RATES];
 bool jbi_rate_is_supported(uint32_t rate);
 
+/* Ramène une fréquence mesurée à la fréquence audio standard la plus proche
+ * (à 1 % près, de 32 à 192 kHz), ou 0 si aucune ne correspond. Les fréquences
+ * reconnues mais non prises en charge (176,4 / 192 kHz...) sont renvoyées
+ * telles quelles : à l'appelant de les refuser avec jbi_rate_is_supported(). */
+uint32_t jbi_snap_rate(uint32_t measured_hz);
+
 #endif /* JBI_USB_DESCRIPTORS_H */

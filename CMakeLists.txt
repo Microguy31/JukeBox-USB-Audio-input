@@ -1,10 +1,10 @@
 cmake_minimum_required(VERSION 3.13)
 
 # ---------------------------------------------------------------------------
-# JukeBox USB Audio Input — module d'entrée audio USB à base de RP2350
+# RP2350 USB digital audio input — entrée audio numérique USB à base de RP2350
 #
-# v1 : une entrée S/PDIF -> carte son USB "enregistrement" (UAC1, 24 bits,
-#      44,1 / 48 / 88,2 / 96 kHz), sans pilote sous Linux.
+# Entrées S/PDIF et I2S (ADC WM8782) -> carte son USB "enregistrement"
+# (UAC1, 24 bits, 44,1 / 48 / 88,2 / 96 kHz), sans pilote sous Linux.
 # ---------------------------------------------------------------------------
 
 # Carte cible : pico2 = RP2350A générique (convient à la TENSTAR RP2350-USB).
@@ -20,6 +20,10 @@ pico_sdk_init()
 
 # --- Options matérielles (modifiables avec -D... à la configuration) -------
 set(JBI_SPDIF_RX_PIN 15 CACHE STRING "GPIO de l'entrée S/PDIF (sortie du récepteur Toslink)")
+set(JBI_I2S_BCLK_PIN 2 CACHE STRING "GPIO BCLK de l'ADC I2S (WM8782 maître)")
+set(JBI_I2S_LRCLK_PIN 3 CACHE STRING "GPIO LRCLK de l'ADC I2S")
+set(JBI_I2S_DATA_PIN 4 CACHE STRING "GPIO données de l'ADC I2S")
+set(JBI_FORCE_ADC_PIN 5 CACHE STRING "GPIO de l'interrupteur « ADC forcé » vers la masse (-1 = aucun)")
 set(JBI_STATUS_LED_PIN 22 CACHE STRING "GPIO de la LED RGB WS2812 d'état (-1 = pas de LED)")
 set(JBI_STATUS_LED_BRIGHTNESS 32 CACHE STRING "Luminosité max de la LED d'état (1..255)")
 option(JBI_STATUS_LED_RGB_ORDER "LED en ordre R,V,B (par défaut V,R,B, l'ordre WS2812)" OFF)
@@ -35,7 +39,9 @@ add_subdirectory(lib/pico_spdif_rx)
 
 # --- Firmware ---------------------------------------------------------------
 add_executable(jukebox_usb_audio_input
+    src/i2s_input.c
     src/main.c
+    src/source_select.c
     src/spdif_input.c
     src/status_led.c
     src/uac1_capture.c
@@ -43,6 +49,7 @@ add_executable(jukebox_usb_audio_input
 )
 
 pico_generate_pio_header(jukebox_usb_audio_input ${CMAKE_CURRENT_LIST_DIR}/src/ws2812.pio)
+pico_generate_pio_header(jukebox_usb_audio_input ${CMAKE_CURRENT_LIST_DIR}/src/i2s_rx_slave.pio)
 
 target_include_directories(jukebox_usb_audio_input PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}/src
@@ -56,6 +63,10 @@ endif()
 
 target_compile_definitions(jukebox_usb_audio_input PRIVATE
     JBI_SPDIF_RX_PIN=${JBI_SPDIF_RX_PIN}
+    JBI_I2S_BCLK_PIN=${JBI_I2S_BCLK_PIN}
+    JBI_I2S_LRCLK_PIN=${JBI_I2S_LRCLK_PIN}
+    JBI_I2S_DATA_PIN=${JBI_I2S_DATA_PIN}
+    JBI_FORCE_ADC_PIN=${JBI_FORCE_ADC_PIN}
     JBI_STATUS_LED_PIN=${JBI_STATUS_LED_PIN}
     JBI_STATUS_LED_BRIGHTNESS=${JBI_STATUS_LED_BRIGHTNESS}
     JBI_STATUS_LED_RGB_ORDER=${JBI_LED_ORDER}
@@ -66,6 +77,7 @@ target_compile_options(jukebox_usb_audio_input PRIVATE -Wall -Wextra)
 target_link_libraries(jukebox_usb_audio_input
     pico_stdlib
     pico_unique_id
+    hardware_dma
     hardware_pio
     tinyusb_device
     pico_spdif_rx
@@ -81,6 +93,6 @@ else()
 endif()
 
 pico_set_program_name(jukebox_usb_audio_input "JukeBox USB Audio Input")
-pico_set_program_version(jukebox_usb_audio_input "0.1.0")
+pico_set_program_version(jukebox_usb_audio_input "0.2.0")
 
 pico_add_extra_outputs(jukebox_usb_audio_input)

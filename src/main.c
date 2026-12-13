@@ -1,19 +1,23 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
- * JukeBox USB Audio Input — v1
+ * RP2350 USB digital audio input — v2
  *
- * Module d'entrée audio pour le jukebox (X96 Max+ / CamillaDSP), à base de
- * RP2350. Cette première version fait une seule chose : une entrée S/PDIF
- * (GP15) présentée à l'hôte comme une carte son USB d'enregistrement
- * (UAC1, 2 voies, 24 bits, 44,1 / 48 / 88,2 / 96 kHz), sans pilote.
+ * Entrée audio numérique USB à base de RP2350 : une entrée S/PDIF (GP15) et
+ * une entrée I2S venant d'un ADC WM8782 maître (GP2/3/4), présentées à l'hôte
+ * comme une carte son USB d'enregistrement (UAC1, 2 voies, 24 bits,
+ * 44,1 / 48 / 88,2 / 96 kHz), sans pilote.
  *
- * La LED RGB (GPIO 22) indique l'état de la réception et la fréquence :
- * voir status_led.c.
+ * Source : automatique (S/PDIF prioritaire dès qu'il a du signal, sinon ADC),
+ * ou ADC forcé par un interrupteur (GP5 à la masse). Voir source_select.c.
+ *
+ * La LED RGB (GPIO 22) indique l'état et la fréquence : voir status_led.c.
  */
 #include "pico/stdlib.h"
 #include "tusb.h"
 
 #include "config.h"
+#include "i2s_input.h"
+#include "source_select.h"
 #include "spdif_input.h"
 #include "status_led.h"
 #include "uac1_capture.h"
@@ -28,9 +32,14 @@ static void debug_task(void) {
     uint32_t ms = to_ms_since_boot(get_absolute_time());
     if (ms - last_ms < 5000u) return;
     last_ms = ms;
-    printf("[etat] source %lu Hz %s | hote %lu Hz %s | son %s | debordements %lu, vides %lu\n",
+    printf("[etat] source %s%s | S/PDIF %lu Hz %s | ADC %lu Hz (recadrages %lu) | "
+           "hote %lu Hz %s | son %s | debordements %lu, vides %lu\n",
+           source_selected() == SRC_SPDIF ? "S/PDIF" : "ADC",
+           source_forced() ? " (forcee)" : "",
            (unsigned long)spdif_input_rate(),
            spdif_input_is_pcm() ? "PCM" : "non-audio",
+           (unsigned long)i2s_input_rate(),
+           (unsigned long)i2s_input_slip_count(),
            (unsigned long)uac1_capture_host_rate(),
            uac1_capture_is_streaming() ? "enregistre" : "au repos",
            uac1_capture_is_live() ? "ON" : "OFF",
@@ -44,18 +53,25 @@ static inline void debug_task(void) {}
 /* ------------------------------------------------------------------------ */
 int main(void) {
     stdio_init_all();                   /* UART de debug si activée */
-    JBI_LOG("\nJukeBox USB Audio Input v1\n");
+    JBI_LOG("\nRP2350 USB digital audio input v2\n");
 
     status_led_init();
     usb_descriptors_init_serial();
 
     tud_init(0);                        /* port USB 0 en mode périphérique */
+
+    /* Ordre imposé : le S/PDIF réserve les canaux DMA 0 et 1, l'I2S prend
+     * ensuite un canal libre. */
     spdif_input_init(JBI_SPDIF_RX_PIN);
+    i2s_input_init(JBI_I2S_BCLK_PIN, JBI_I2S_LRCLK_PIN, JBI_I2S_DATA_PIN);
+    source_select_init(JBI_FORCE_ADC_PIN);
 
     while (true) {
-        tud_task();                     /* USB : requêtes et paquets audio */
-        spdif_input_task();             /* S/PDIF : état + transfert vers l'USB */
-        status_led_task();              /* LED : couleur selon l'état */
+        tud_task();                             /* USB : requêtes et paquets audio */
+        jbi_source_t src = source_select_task(); /* choix de la source */
+        spdif_input_task(src == SRC_SPDIF);     /* S/PDIF : état + transfert */
+        i2s_input_task(src == SRC_ADC);         /* ADC : fréquence + transfert */
+        status_led_task();                      /* LED : couleur selon l'état */
         debug_task();
     }
 }
