@@ -32,9 +32,11 @@ static tusb_desc_device_t const desc_device = {
     .bLength            = sizeof(tusb_desc_device_t),
     .bDescriptorType    = TUSB_DESC_DEVICE,
     .bcdUSB             = 0x0200,
-    .bDeviceClass       = 0x00,     /* classe définie par interface */
-    .bDeviceSubClass    = 0x00,
-    .bDeviceProtocol    = 0x00,
+    /* Classe « composite avec IAD » : obligatoire dès qu'on regroupe des
+     * interfaces par une Interface Association Descriptor. */
+    .bDeviceClass       = TUSB_CLASS_MISC,         /* 0xEF */
+    .bDeviceSubClass    = MISC_SUBCLASS_COMMON,    /* 0x02 */
+    .bDeviceProtocol    = MISC_PROTOCOL_IAD,       /* 0x01 */
     .bMaxPacketSize0    = CFG_TUD_ENDPOINT0_SIZE,
     .idVendor           = JBI_USB_VID,
     .idProduct          = JBI_USB_PID,
@@ -59,6 +61,7 @@ uint8_t const *tud_descriptor_device_cb(void) {
 #define AC_CS_LEN         (9 + 12 + 9)                   /* en-tête + 2 bornes */
 #define FORMAT_DESC_LEN   (8 + 3 * JBI_NUM_RATES)
 #define CONFIG_TOTAL_LEN  (9                 /* configuration          */ \
+                         + 8                 /* IAD                    */ \
                          + 9 + AC_CS_LEN     /* interface AudioControl  */ \
                          + 9                 /* AS alt 0               */ \
                          + 9 + 7             /* AS alt 1 + AS_GENERAL  */ \
@@ -74,6 +77,18 @@ static uint8_t const desc_configuration[] = {
     0,                                  /* iConfiguration */
     0x80,                               /* alimenté par le bus */
     50,                                 /* 100 mA */
+
+    /* ---- IAD : regroupe AC + AS en une seule fonction audio ----
+     * Indispensable avec TinyUSB : sans elle, seule l'interface 0 est
+     * rattachée à notre pilote, et le SET_INTERFACE de l'interface 1
+     * (démarrage de l'enregistrement) est refusé. */
+    8, TUSB_DESC_INTERFACE_ASSOCIATION,
+    ITF_NUM_AC,                         /* bFirstInterface */
+    ITF_NUM_TOTAL,                      /* bInterfaceCount : AC + AS */
+    TUSB_CLASS_AUDIO,
+    UAC1_SUBCLASS_AUDIOCONTROL,
+    0x00,                               /* protocole UAC1 */
+    0,                                  /* iFunction */
 
     /* ---- Interface 0 : AudioControl ---- */
     9, TUSB_DESC_INTERFACE,
