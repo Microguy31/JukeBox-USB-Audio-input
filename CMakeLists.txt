@@ -28,6 +28,8 @@ set(JBI_STATUS_LED_PIN 22 CACHE STRING "GPIO de la LED RGB WS2812 d'état (-1 = 
 set(JBI_STATUS_LED_BRIGHTNESS 32 CACHE STRING "Luminosité max de la LED d'état (1..255)")
 option(JBI_STATUS_LED_RGB_ORDER "LED en ordre R,V,B (par défaut V,R,B, l'ordre WS2812)" OFF)
 option(JBI_DEBUG_UART "Messages de debug sur l'UART0 (GP0 = TX, 115200 bauds)" OFF)
+option(JBI_ADC_88K2_TO_44K1 "ADC à 88,2 kHz livré à 44,1 kHz (filtre de division par 2)" ON)
+option(JBI_ADC_96K_TO_48K "ADC à 96 kHz livré à 48 kHz (filtre de division par 2)" OFF)
 
 # --- Bibliothèque S/PDIF d'Elehobica (sous-module, licence BSD-2) ----------
 # Son CMakeLists déclare une dépendance vers pico_audio_32b (bibliothèque I2S
@@ -39,6 +41,7 @@ add_subdirectory(lib/pico_spdif_rx)
 
 # --- Firmware ---------------------------------------------------------------
 add_executable(jukebox_usb_audio_input
+    src/decim2.c
     src/i2s_input.c
     src/main.c
     src/source_select.c
@@ -70,6 +73,8 @@ target_compile_definitions(jukebox_usb_audio_input PRIVATE
     JBI_STATUS_LED_PIN=${JBI_STATUS_LED_PIN}
     JBI_STATUS_LED_BRIGHTNESS=${JBI_STATUS_LED_BRIGHTNESS}
     JBI_STATUS_LED_RGB_ORDER=${JBI_LED_ORDER}
+    JBI_ADC_88K2_TO_44K1=$<BOOL:${JBI_ADC_88K2_TO_44K1}>
+    JBI_ADC_96K_TO_48K=$<BOOL:${JBI_ADC_96K_TO_48K}>
 )
 
 target_compile_options(jukebox_usb_audio_input PRIVATE -Wall -Wextra)
@@ -93,7 +98,7 @@ else()
 endif()
 
 pico_set_program_name(jukebox_usb_audio_input "JukeBox USB Audio Input")
-pico_set_program_version(jukebox_usb_audio_input "0.2.0")
+pico_set_program_version(jukebox_usb_audio_input "0.3.0")
 
 pico_add_extra_outputs(jukebox_usb_audio_input)
 

@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
- * RP2350 USB digital audio input — v2
+ * RP2350 USB digital audio input — v3
  *
  * Entrée audio numérique USB à base de RP2350 : une entrée S/PDIF (GP15) et
  * une entrée I2S venant d'un ADC WM8782 maître (GP2/3/4), présentées à l'hôte
  * comme une carte son USB d'enregistrement (UAC1, 2 voies, 24 bits,
- * 44,1 / 48 / 88,2 / 96 kHz), sans pilote.
+ * 44,1 / 48 / 88,2 / 96 kHz), sans pilote. Un ADC à 88,2 kHz est livré à
+ * 44,1 kHz (division par 2 de la fréquence, voir decim2.c).
  *
  * Source : automatique (S/PDIF prioritaire dès qu'il a du signal, sinon ADC),
  * ou ADC forcé par un interrupteur (GP5 à la masse). Voir source_select.c.
@@ -32,13 +33,14 @@ static void debug_task(void) {
     uint32_t ms = to_ms_since_boot(get_absolute_time());
     if (ms - last_ms < 5000u) return;
     last_ms = ms;
-    printf("[etat] source %s%s | S/PDIF %lu Hz %s | ADC %lu Hz (recadrages %lu) | "
+    printf("[etat] source %s%s | S/PDIF %lu Hz %s | ADC %lu Hz (I2S %lu Hz, recadrages %lu) | "
            "hote %lu Hz %s | son %s | debordements %lu, vides %lu\n",
            source_selected() == SRC_SPDIF ? "S/PDIF" : "ADC",
            source_forced() ? " (forcee)" : "",
            (unsigned long)spdif_input_rate(),
            spdif_input_is_pcm() ? "PCM" : "non-audio",
            (unsigned long)i2s_input_rate(),
+           (unsigned long)i2s_input_raw_rate(),
            (unsigned long)i2s_input_slip_count(),
            (unsigned long)uac1_capture_host_rate(),
            uac1_capture_is_streaming() ? "enregistre" : "au repos",
@@ -53,7 +55,7 @@ static inline void debug_task(void) {}
 /* ------------------------------------------------------------------------ */
 int main(void) {
     stdio_init_all();                   /* UART de debug si activée */
-    JBI_LOG("\nRP2350 USB digital audio input v2\n");
+    JBI_LOG("\nRP2350 USB digital audio input v3\n");
 
     status_led_init();
     usb_descriptors_init_serial();

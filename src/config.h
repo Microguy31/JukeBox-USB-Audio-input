@@ -41,6 +41,16 @@
 #define JBI_STATUS_LED_RGB_ORDER   0    /* 1 si la LED attend R,V,B au lieu de V,R,B */
 #endif
 
+/* ---- Entrée ADC : division par 2 de la fréquence (decim2.c) -------------- */
+/* 1 : une carte ADC à 88,2 kHz est livrée à 44,1 kHz, comme un lecteur CD. */
+#ifndef JBI_ADC_88K2_TO_44K1
+#define JBI_ADC_88K2_TO_44K1    1
+#endif
+/* 1 : une carte ADC à 96 kHz est livrée à 48 kHz. */
+#ifndef JBI_ADC_96K_TO_48K
+#define JBI_ADC_96K_TO_48K      0
+#endif
+
 /* ---- Canaux DMA ---------------------------------------------------------- */
 /* Canaux de pico_spdif_rx. Attention : la bibliothèque ne les réserve que
  * pendant qu'elle s'en sert et, sans signal S/PDIF, les arrête et les libère
@@ -55,7 +65,7 @@
  * de mise au point, à remplacer par un PID attribué avant toute diffusion. */
 #define JBI_USB_VID             0x1209
 #define JBI_USB_PID             0x0001
-#define JBI_USB_BCD_DEVICE      0x0020  /* version 0.20 du firmware */
+#define JBI_USB_BCD_DEVICE      0x0030  /* version 0.3 du firmware */
 
 #define JBI_USB_MANUFACTURER    "Microguy31"
 /* Un seul mot, 15 caractères max : Linux en fait l'identifiant de la carte

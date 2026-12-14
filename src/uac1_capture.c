@@ -15,6 +15,7 @@
  *
  * Chaîne :
  *   spdif_input.c / i2s_input.c -> uac1_capture_push_spdif() / _push_i2s()
+ *   (ou _push_pcm24() après la division par 2 de decim2.c)
  *     -> anneau SPSC
  *     -> asservissement (fill_packet, une fois par trame USB de 1 ms)
  *       -> endpoint isochrone IN asynchrone 0x81 -> hôte
@@ -161,6 +162,24 @@ void __not_in_flash_func(uac1_capture_push_i2s)(const uint32_t *words, uint32_t 
         /* bits 31..8 = échantillon 24 bits -> int32 signé sur 24 bits */
         ring[idx]     = ((int32_t)words[2u * i])      >> 8;
         ring[idx + 1] = ((int32_t)words[2u * i + 1u]) >> 8;
+        h++;
+    }
+    ring_head = h;
+}
+
+void __not_in_flash_func(uac1_capture_push_pcm24)(const int32_t *samples, uint32_t frames) {
+    if (!live) return;
+
+    uint32_t h = ring_head;
+    uint32_t t = ring_tail;
+    for (uint32_t i = 0; i < frames; i++) {
+        if ((h - t) >= RING_FRAMES) {
+            overflow_count += frames - i;
+            break;
+        }
+        uint32_t idx = (h & RING_MASK) * 2u;
+        ring[idx]     = samples[2u * i];
+        ring[idx + 1] = samples[2u * i + 1u];
         h++;
     }
     ring_head = h;
