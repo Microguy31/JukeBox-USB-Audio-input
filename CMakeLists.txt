@@ -96,3 +96,15 @@ pico_set_program_name(jukebox_usb_audio_input "JukeBox USB Audio Input")
 pico_set_program_version(jukebox_usb_audio_input "0.2.0")
 
 pico_add_extra_outputs(jukebox_usb_audio_input)
+
+# --- Outil de diagnostic : sonde de broches (port série USB) ---------------
+# Firmware séparé (jbi_pin_probe.uf2) qui affiche l'activité de GP2/3/4/5/7/15
+# sur /dev/ttyACM0, pour vérifier le câblage de l'ADC. Voir tools/pin_probe.c.
+add_executable(jbi_pin_probe tools/pin_probe.c)
+pico_generate_pio_header(jbi_pin_probe ${CMAKE_CURRENT_LIST_DIR}/src/ws2812.pio)
+target_compile_options(jbi_pin_probe PRIVATE -Wall -Wextra)
+target_link_libraries(jbi_pin_probe pico_stdlib hardware_pio hardware_pwm)
+pico_enable_stdio_usb(jbi_pin_probe 1)
+pico_enable_stdio_uart(jbi_pin_probe 0)
+pico_set_program_name(jbi_pin_probe "JBI pin probe")
+pico_add_extra_outputs(jbi_pin_probe)

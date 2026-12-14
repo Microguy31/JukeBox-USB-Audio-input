@@ -47,9 +47,9 @@ The ADC board's logic is 3.3 V (WM8782 DVDD): direct connection.
 
 **ADC board settings** (WM8782 board with two oscillators, jumpers J1 / J3 and a 4-way three-position switch S1):
 
-- **J3 on M** (master): the board makes its own clocks from its crystals, the RP2350 only listens.
+- **Master mode**: the board must make its own clocks from its crystals; the RP2350 only listens. On this board the WM8782's M/S pin seems to be one of the four S1 switches (it is on similar boards); J3 on **M** keeps the on-board oscillator as the clock source.
 - **J1 on 24** (24.576 MHz → **96 kHz**) or **on 22** (22.5792 MHz → **88.2 kHz**). In master mode the WM8782 only runs at 256 fs (or 128 fs in 192 kHz mode), so 44.1 / 48 kHz are not available with these crystals.
-- **S1**: FSAMPEN on **+** (96 kHz mode), IWL and FORMAT in the **middle** (= Z: 24-bit, I2S). If FSAMPEN is left in the middle, the board runs at 192 kHz, which this firmware refuses (yellow LED).
+- **S1**: M/S on **+** (master), FSAMPEN on **+** (96 kHz mode), IWL and FORMAT in the **middle** (= Z: 24-bit, I2S). If FSAMPEN is left in the middle, the board runs at 192 kHz, which this firmware refuses (yellow LED). The switch-to-pin mapping is not documented: see *Troubleshooting* to identify it.
 - Input level: the board's input network (10 kΩ / 4.7 kΩ around the WM8782's internal op-amp) gives about **2 Vrms full scale**: line-level sources connect directly.
 
 **Powering the ADC board**: its 78M05 regulator needs at least ~7 V on V+. To run it from USB 5 V instead, **bridge the 78M05's input and output** (its two outer pins; the tab/middle pin is ground) and feed V+ from the RP2350 board's 5 V, ideally through a small RC filter (4.7 Ω in series + 470 µF to ground) to keep USB noise off the ADC's analog supply. The LM1117-3.3 that supplies the digital side still has enough headroom.
@@ -171,6 +171,23 @@ usb:v1209p0001*
 EOF
 sudo systemd-hwdb update
 ```
+
+## Troubleshooting the analog input
+
+If the LED stays **dim red** in ADC mode, the RP2350 sees no I2S clocks.
+
+**1. Pin probe firmware.** `jbi_pin_probe.uf2` (built with the main firmware) is a small diagnostic firmware: flash it, then run `cat /dev/ttyACM0` (or `screen /dev/ttyACM0`). Every second it prints the activity seen on GP2 (BCLK), GP3 (LRCLK, exact frequency), GP4 (data), GP15 (S/PDIF), GP5 (switch), and GP7 (MCLK, if you temporarily wire the ADC's M pin there). Its LED is green when LRCLK is present, red otherwise. Flash the audio firmware again afterwards.
+
+**2. Multimeter checks on the ADC board** (DC, black probe on G):
+
+| Where | Expected | If not |
+|---|---|---|
+| LM1117 tab (3.3 V digital supply) | 3.2 to 3.3 V | power problem: check the 78M05 bridge |
+| 78M05 output (outer pin not wired to V+) | about V+ (4.4 to 5 V) | 78M05 not bridged: it needs ~7 V in |
+| J2 pin M (MCLK) | about 1.6 V (a clock averages half of 3.3 V) | oscillator not running: check J1 and power |
+| J2 pins B and LR | about 1.6 V | WM8782 not in master mode: check S1 |
+
+**3. Finding the S1 switches**: with the board powered, measure the WM8782 pins while moving each switch. With the chip text upright, pin 1 is at the dot (bottom left), pins 1 to 10 run along the bottom from left to right, pins 11 to 20 along the top from right to left. M/S is pin 20 (top left, must read 3.3 V for master), FSAMPEN pin 8 (3.3 V for 96 kHz), IWL pin 7 and FORMAT pin 9 (switch in the middle).
 
 ## USB identity
 
