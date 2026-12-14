@@ -8,7 +8,8 @@
  *
  * Ici on se contente :
  *   - de suivre l'état (verrouillage, fréquence, flux PCM ou non-audio) ;
- *   - de vider la FIFO vers la carte son USB.
+ *   - de vider la FIFO, vers la carte son USB si le S/PDIF est la source
+ *     choisie (sinon les données sont jetées).
  *
  * Contrairement à DSPi, aucun réglage d'horloge n'est nécessaire : le module
  * n'a pas de sortie audio à caler sur la source, c'est l'asservissement de la
@@ -19,7 +20,6 @@
 
 #include "spdif_input.h"
 #include "uac1_capture.h"
-#include "usb_descriptors.h"
 #include "config.h"
 
 /* Période de lecture de l'état (verrouillage, bits de statut de voie). */
@@ -33,8 +33,8 @@ void spdif_input_init(uint8_t data_pin) {
     spdif_rx_config_t cfg = {
         .data_pin     = data_pin,
         .pio_sm       = 0,
-        .dma_channel0 = 0,
-        .dma_channel1 = 1,
+        .dma_channel0 = JBI_SPDIF_DMA_CH0,
+        .dma_channel1 = JBI_SPDIF_DMA_CH1,
         .alarm_pool   = alarm_pool_get_default(),
         .flags        = SPDIF_RX_FLAGS_ALL,
     };
@@ -45,7 +45,7 @@ void spdif_input_init(uint8_t data_pin) {
     JBI_LOG("[spdif] recepteur demarre sur GP%u\n", data_pin);
 }
 
-/* Lit l'état du récepteur et le transmet à la carte son. */
+/* Lit l'état du récepteur (la sélection de source le transmet à la carte son). */
 static void poll_state(void) {
     uint32_t rate = 0;
     bool pcm = true;
@@ -69,11 +69,9 @@ static void poll_state(void) {
         cur_rate = rate;
         cur_pcm  = pcm;
     }
-
-    uac1_capture_set_source(rate, rate != 0 && pcm && jbi_rate_is_supported(rate));
 }
 
-void spdif_input_task(void) {
+void spdif_input_task(bool forward) {
     uint32_t now = time_us_32();
     if ((uint32_t)(now - last_poll_us) >= STATE_POLL_US) {
         last_poll_us = now;
@@ -87,7 +85,7 @@ void spdif_input_task(void) {
         uint32_t *buf;
         uint32_t got = spdif_rx_read_fifo(&buf, count & ~1u);
         if (got < 2u) break;
-        uac1_capture_push_spdif(buf, got / 2u);
+        if (forward) uac1_capture_push_spdif(buf, got / 2u);
     }
 }
 

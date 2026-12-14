@@ -13,6 +13,22 @@
 #define JBI_SPDIF_RX_PIN        15      /* sortie données du récepteur Toslink */
 #endif
 
+/* Entrée I2S de l'ADC WM8782 (carte en maître : elle fournit BCLK et LRCLK). */
+#ifndef JBI_I2S_BCLK_PIN
+#define JBI_I2S_BCLK_PIN        2
+#endif
+#ifndef JBI_I2S_LRCLK_PIN
+#define JBI_I2S_LRCLK_PIN       3
+#endif
+#ifndef JBI_I2S_DATA_PIN
+#define JBI_I2S_DATA_PIN        4
+#endif
+
+/* Interrupteur « ADC forcé » vers la masse ; -1 = aucun (mode automatique). */
+#ifndef JBI_FORCE_ADC_PIN
+#define JBI_FORCE_ADC_PIN       5
+#endif
+
 #ifndef JBI_STATUS_LED_PIN
 #define JBI_STATUS_LED_PIN      22      /* LED RGB WS2812 de la TENSTAR ; -1 = aucune */
 #endif
@@ -25,12 +41,21 @@
 #define JBI_STATUS_LED_RGB_ORDER   0    /* 1 si la LED attend R,V,B au lieu de V,R,B */
 #endif
 
+/* ---- Canaux DMA ---------------------------------------------------------- */
+/* Canaux de pico_spdif_rx. Attention : la bibliothèque ne les réserve que
+ * pendant qu'elle s'en sert et, sans signal S/PDIF, les arrête et les libère
+ * toutes les 100 ms, même si un autre code les a réservés entre-temps.
+ * Aucun autre code ne doit donc les prendre, même s'ils paraissent libres
+ * (voir i2s_input.c). */
+#define JBI_SPDIF_DMA_CH0       0
+#define JBI_SPDIF_DMA_CH1       1
+
 /* ---- Identité USB -------------------------------------------------------- */
 /* 1209:0001 = identifiant de TEST de pid.codes : libre pour un usage privé /
  * de mise au point, à remplacer par un PID attribué avant toute diffusion. */
 #define JBI_USB_VID             0x1209
 #define JBI_USB_PID             0x0001
-#define JBI_USB_BCD_DEVICE      0x0010  /* version 0.10 du firmware */
+#define JBI_USB_BCD_DEVICE      0x0020  /* version 0.20 du firmware */
 
 #define JBI_USB_MANUFACTURER    "Microguy31"
 /* Un seul mot, 15 caractères max : Linux en fait l'identifiant de la carte

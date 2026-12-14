@@ -2,24 +2,28 @@
 
 **English** | [Français](README.fr.md)
 
-A **cheap USB digital audio input**: a few-euro RP2350 board and a Toslink receiver are enough to bring an S/PDIF source into a computer. Plugged in over USB, the board shows up as a **recording sound card**, driverless on Linux.
+A **cheap USB digital audio input**: a few-euro RP2350 board and a Toslink receiver are enough to bring an S/PDIF source into a computer, and an I2S ADC board (WM8782) adds an analog input. Plugged in over USB, the board shows up as a **recording sound card**, driverless on Linux.
 
 Typical use: an **input for [CamillaDSP](https://github.com/HEnquist/camilladsp)** on a small Linux computer (TV box running Armbian, Raspberry Pi…), to process a CD player, a TV or a network player. The project started as the input of a home-made jukebox (X96 Max+ / MPD / CamillaDSP), hence the repository and USB device names.
 
-Lean firmware built from parts of [DSPi](https://github.com/WeebLabs/DSPi) (USB capture driver) and [pico_spdif_rx](https://github.com/elehobica/pico_spdif_rx) (S/PDIF receiver).
+Lean firmware built from parts of [DSPi](https://github.com/WeebLabs/DSPi) (USB capture driver, I2S receiver) and [pico_spdif_rx](https://github.com/elehobica/pico_spdif_rx) (S/PDIF receiver).
 
-## Status: v1 — one S/PDIF input
+## Status: v2 — S/PDIF input + analog input (I2S ADC)
 
 - 1 S/PDIF (Toslink) input on **GP15**.
+- 1 **I2S input** for an ADC board running as clock master (WM8782 tested setup below) on **GP2 / GP3 / GP4**; its sample rate is detected automatically.
+- **Source selection**: automatic (S/PDIF takes priority as soon as it has a signal, otherwise the ADC), or **ADC forced** by a switch on **GP5**.
 - **UAC1** USB sound card, 2 channels, **24-bit**, **44.1 / 48 / 88.2 / 96 kHz**, asynchronous endpoint (the board follows the source clock, no resampling).
 - **Bit-transparent**: source samples are passed through unchanged (a 16-bit source arrives zero-padded in the 24-bit format).
 - **Safety**:
   - if the host records at a different rate than the source, the board sends **silence** at the requested rate (never audio at the wrong speed);
   - **non-PCM** streams (Dolby Digital, DTS…) are **muted**.
 
-Planned next, step by step: analog input (WM8782 over I2S), source selection from buttons and from the computer, source LEDs and relays.
+Planned next, step by step: source selection from the computer (USB command), source LEDs, relays to choose between several analog sources.
 
 ## Wiring
+
+### S/PDIF input
 
 | Toslink receiver | RP2350 board |
 |---|---|
@@ -29,15 +33,54 @@ Planned next, step by step: analog input (WM8782 over I2S), source selection fro
 
 Power the receiver from **3.3 V** if you can (DLR1160, PLR135…). If it only works on 5 V (TORX147…), put a divider on the data line (e.g. 1 kΩ in series and 2.2 kΩ to ground): RP2350 GPIO 5 V tolerance is only guaranteed on recent chips (stepping A4), and only while the board is powered.
 
+### Analog input (WM8782 ADC board)
+
+| ADC board (J2 output header) | RP2350 board |
+|---|---|
+| B (BCLK) | **GP2** |
+| LR (LRCLK) | **GP3** |
+| D (data) | **GP4** |
+| M (MCLK) | not connected |
+| G | GND |
+
+The ADC board's logic is 3.3 V (WM8782 DVDD): direct connection.
+
+**ADC board settings** (WM8782 board with two oscillators, jumpers J1 / J3 and a 4-way three-position switch S1):
+
+- **Master mode**: the board makes its own clocks from its crystals; the RP2350 only listens. **J3 on M** keeps the on-board oscillator as the clock source.
+- **J1 on 24** (24.576 MHz → **96 kHz**) or **on 22** (22.5792 MHz → **88.2 kHz**).
+- **S1**: four three-position switches, numbered 1 to 4 on the switch body, positions **+** / **0** (middle) / **−**. Mapping from the seller's table:
+
+  | S1 | WM8782 pin | + | 0 (middle) | − | Setting |
+  |---|---|---|---|---|---|
+  | 1 | M/S (20) | master | – | slave | **+** |
+  | 2 | FORMAT (9) | left-justified | I2S | right-justified | **0** |
+  | 3 | FSAMPEN (8) | 88.2 / 96 kHz | 176.4 / 192 kHz | 48 kHz mode | **+** |
+  | 4 | IWL (7) | 20-bit | 24-bit | 16-bit | **0** |
+
+  In master mode the WM8782 always runs at MCLK / 256, or MCLK / 128 with switch 3 in the middle (datasheet). So with this board's crystals, switch 3 on **−** does not give 44.1 / 48 kHz, despite the seller's table: the board stays at 88.2 / 96 kHz, with the ADC set up for 48 kHz, outside its specifications. In the middle, the board runs at 176.4 / 192 kHz, which this firmware refuses (yellow LED): 192 kHz 24-bit stereo does not fit in a full-speed USB Audio Class 1 stream.
+- Input level: the board's input network (10 kΩ / 4.7 kΩ around the WM8782's internal op-amp) gives about **2 Vrms full scale**: line-level sources connect directly.
+
+**Powering the ADC board**: its 78M05 regulator needs at least ~7 V on V+. To run it from USB 5 V instead, **bridge the 78M05's input and output** (its two outer pins; the tab/middle pin is ground) and feed V+ from the RP2350 board's 5 V, ideally through a small RC filter (4.7 Ω in series + 470 µF to ground) to keep USB noise off the ADC's analog supply. The LM1117-3.3 that supplies the digital side still has enough headroom.
+
+### "ADC forced" switch
+
+A switch between **GP5** and **GND** (internal pull-up):
+
+- **open**: automatic. S/PDIF is selected once it has been locked for 300 ms; the board goes back to the ADC after 2 s without S/PDIF signal (no flapping on track changes). A non-PCM S/PDIF stream stays selected (muted, orange LED) so the problem is visible.
+- **closed**: the ADC is used, whatever happens on S/PDIF.
+
+When the source changes, the host has to record at the new source's rate (e.g. switch CamillaDSP profile): until then it receives silence.
+
 ## Status LED
 
-The WS2812 RGB LED of the TENSTAR RP2350-USB board (GPIO 22) shows the reception state and the source sample rate.
+The WS2812 RGB LED of the TENSTAR RP2350-USB board (GPIO 22) shows the reception state and the sample rate of the **selected source** (S/PDIF or ADC).
 
 | LED | Meaning |
 |---|---|
 | white, slow blink | USB not yet recognised by the host |
 | off | USB suspended |
-| dim red, steady | no S/PDIF signal |
+| dim red, steady | no signal on the selected source |
 | orange, fast blink | non-PCM stream (Dolby, DTS…): muted |
 | **rate colour**, steady | audio is going to the host |
 | rate colour, slow blink | signal present, but the host is not recording |
@@ -76,6 +119,10 @@ Configuration options (add them to the `cmake -B build …` command):
 | Option | Default | Purpose |
 |---|---|---|
 | `-DJBI_SPDIF_RX_PIN=<gpio>` | 15 | S/PDIF input pin |
+| `-DJBI_I2S_BCLK_PIN=<gpio>` | 2 | ADC BCLK |
+| `-DJBI_I2S_LRCLK_PIN=<gpio>` | 3 | ADC LRCLK |
+| `-DJBI_I2S_DATA_PIN=<gpio>` | 4 | ADC data |
+| `-DJBI_FORCE_ADC_PIN=<gpio>` | 5 | "ADC forced" switch to ground (-1 = none) |
 | `-DJBI_STATUS_LED_PIN=<gpio>` | 22 | WS2812 RGB status LED (-1 = none) |
 | `-DJBI_STATUS_LED_BRIGHTNESS=<1..255>` | 32 | maximum LED brightness |
 | `-DJBI_STATUS_LED_RGB_ORDER=ON` | OFF | LED in R,G,B order instead of G,R,B |
@@ -113,7 +160,15 @@ Hold the **BOOT** button while plugging the board in: an `RP2350` drive appears.
 
 4. **Check the safety**: record at 48000 with a 44.1 kHz source. You should get silence, with the LED alternating green and red.
 
-If something goes wrong, build with `-DJBI_DEBUG_UART=ON` and connect a USB-serial adapter to GP0 (TX) and GND: the board reports S/PDIF lock, the rate requested by the host, and a summary every 5 s (overflows, buffer underruns).
+5. **Analog input**: close the GP5 switch (or unplug the S/PDIF source and wait 2 s); the LED turns purple (96 kHz). Then:
+
+   ```bash
+   arecord -D hw:JukeBoxInput -f S24_3LE -c 2 -r 96000 -d 10 adc.wav
+   ```
+
+   To check the noise floor, short the ADC inputs to ground, record a few seconds and look at the RMS level (`sox adc.wav -n stats`).
+
+If something goes wrong, build with `-DJBI_DEBUG_UART=ON` and connect a USB-serial adapter to GP0 (TX) and GND: the board reports S/PDIF lock, ADC clocks, source changes, the rate requested by the host, and a summary every 5 s (ADC re-framings, overflows, buffer underruns).
 
 **Nicer name in `lsusb`**: `lsusb` shows the name from its USB ID database, i.e. "pid.codes Test PID". To show your own name, add a local udev hwdb entry:
 
@@ -126,6 +181,23 @@ EOF
 sudo systemd-hwdb update
 ```
 
+## Troubleshooting the analog input
+
+If the LED stays **dim red** in ADC mode, the RP2350 sees no I2S clocks.
+
+**1. Pin probe firmware.** `jbi_pin_probe.uf2` (built with the main firmware) is a small diagnostic firmware: flash it, then run `cat /dev/ttyACM0` (or `screen /dev/ttyACM0`). Every second it prints the activity seen on GP2 (BCLK), GP3 (LRCLK, exact frequency), GP4 (data), GP15 (S/PDIF), GP5 (switch), and GP7 (MCLK, if you temporarily wire the ADC's M pin there). Its LED is green when LRCLK is present, red otherwise. Flash the audio firmware again afterwards.
+
+**2. Multimeter checks on the ADC board** (DC, black probe on G):
+
+| Where | Expected | If not |
+|---|---|---|
+| LM1117 tab (3.3 V digital supply) | 3.2 to 3.3 V | power problem: check the 78M05 bridge |
+| 78M05 output (outer pin not wired to V+) | about V+ (4.4 to 5 V) | 78M05 not bridged: it needs ~7 V in |
+| J2 pin M (MCLK) | about 1.6 V (a clock averages half of 3.3 V) | oscillator not running: check J1 and power |
+| J2 pins B and LR | about 1.6 V | WM8782 not in master mode: S1 switch 1 on +, and WM8782 pin 20 must read 3.3 V |
+
+**3. Checking S1 on the WM8782 pins**: with the chip text upright, pin 1 is at the dot (bottom left), pins 1 to 10 run along the bottom from left to right, pins 11 to 20 along the top from right to left. With the settings above: pin 20 (M/S) and pin 8 (FSAMPEN) at 3.3 V, pins 7 (IWL) and 9 (FORMAT) neither at 0 V nor at 3.3 V (switch in the middle: pin left floating). A switch that does not change its pin is probably badly soldered: it happened on the author's board.
+
 ## USB identity
 
 `1209:0001` is the **test** ID from [pid.codes](https://pid.codes), free for private use and development. A dedicated PID (1209:2A0D) has been requested from pid.codes.
@@ -135,6 +207,6 @@ The USB serial number is the unique flash ID: it differs from board to board (ha
 ## License and credits
 
 - This project is licensed under **GPL-3.0** (see `LICENSE`).
-- `src/uac1_capture.c` and the USB descriptor layout are derived from **DSPi** by WeebLabs (GPL-3.0-or-later).
+- `src/uac1_capture.c`, the USB descriptor layout and the I2S receiver PIO program (`src/i2s_rx_slave.pio`) are derived from **DSPi** by WeebLabs (GPL-3.0-or-later).
 - S/PDIF decoding uses **pico_spdif_rx** by Elehobica (BSD-2-Clause), as a submodule in `lib/pico_spdif_rx` (v0.9.4).
 - The LED PIO program (`src/ws2812.pio`) comes from Raspberry Pi's **pico-examples** (BSD-3-Clause).

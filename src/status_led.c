@@ -6,10 +6,11 @@
  *
  *   blanc, clignote lentement   USB pas encore reconnu par l'hôte
  *   éteinte                     USB en veille
- *   rouge faible, fixe          pas de signal S/PDIF
+ *   rouge faible, fixe          pas de signal sur la source choisie
  *   orange, clignote vite       flux non-PCM (Dolby, DTS...) : coupé
  *
- *   Signal PCM verrouillé, couleur selon la fréquence de la source :
+ *   Signal PCM présent, couleur selon la fréquence de la source choisie
+ *   (S/PDIF ou ADC) :
  *     vert = 44,1 kHz   bleu = 48 kHz   cyan = 88,2 kHz   violet = 96 kHz
  *     (jaune = autre fréquence, non prise en charge)
  *   fixe                        le son part vers l'hôte
@@ -25,7 +26,7 @@
 
 #include "config.h"
 #include "status_led.h"
-#include "spdif_input.h"
+#include "source_select.h"
 #include "uac1_capture.h"
 
 /* ------------------------------------------------------------------------ */
@@ -145,8 +146,8 @@ void status_led_task(void) {
     status_t st = {
         .usb_mounted    = tud_mounted(),
         .usb_suspended  = tud_suspended(),
-        .src_rate       = spdif_input_rate(),
-        .src_pcm        = spdif_input_is_pcm(),
+        .src_rate       = source_rate(),
+        .src_pcm        = source_is_pcm(),
         .host_recording = uac1_capture_is_streaming(),
         .host_rate      = uac1_capture_host_rate(),
     };

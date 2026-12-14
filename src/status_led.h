@@ -17,7 +17,7 @@ typedef struct {
 typedef struct {
     bool     usb_mounted;     /* l'hôte a configuré le périphérique */
     bool     usb_suspended;   /* bus USB en veille */
-    uint32_t src_rate;        /* fréquence S/PDIF, 0 = pas de signal */
+    uint32_t src_rate;        /* fréquence de la source choisie, 0 = rien */
     bool     src_pcm;         /* false = flux non-audio (Dolby, DTS...) */
     bool     host_recording;  /* l'hôte enregistre (alt 1) */
     uint32_t host_rate;       /* fréquence demandée par l'hôte */
