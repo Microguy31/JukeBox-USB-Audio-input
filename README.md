@@ -2,7 +2,7 @@
 
 **English** | [Français](README.fr.md)
 
-A **cheap USB digital audio input**: a few-euro RP2350 board and up to three Toslink receivers bring S/PDIF sources into a computer, and an I2S ADC board (WM8782) adds an analog input. Plugged in over USB, the board shows up as a **recording sound card**, driverless on Linux.
+A **cheap USB digital audio input**: a few-euro RP2350 board and up to three Toslink receivers bring S/PDIF sources into a computer, and an I2S ADC board (WM8782) behind up to four relays adds four analog inputs. Plugged in over USB, the board shows up as a **recording sound card**, driverless on Linux.
 
 Typical use: an **input for [CamillaDSP](https://github.com/HEnquist/camilladsp)** on a small Linux computer (TV box running Armbian, Raspberry Pi…), to process a CD player, a TV or a network player. The project started as the input of a home-made jukebox (X96 Max+ / MPD / CamillaDSP), hence the repository and USB device names.
 
@@ -13,15 +13,17 @@ Lean firmware built from parts of [DSPi](https://github.com/WeebLabs/DSPi) (USB 
 - 3 S/PDIF (Toslink) inputs on **GP15, GP14 and GP26**. A single decoder follows the selected input (switching takes about half a second); the other inputs are only watched for a signal.
 - 1 **I2S input** for an ADC board running as clock master (WM8782 tested setup below) on **GP27 / GP28 / GP29**; its sample rate is detected automatically.
 - **ADC at 88.2 kHz delivered at 44.1 kHz** (default): the RP2350 halves the rate with a linear-phase half-band filter, flat within ±0.00003 dB up to 20 kHz, with more than 110 dB of rejection above 24.1 kHz (so nothing folds back into the audible band). A CD player on S/PDIF and the analog input then share the same rate, hence the same CamillaDSP settings. Optionally, 96 kHz → 48 kHz.
-- **Source selection**: the last S/PDIF source switched on wins; a **push button on GP5** steps through the sources that are on, ADC included (see *Source selection*).
-- **GP0 to GP8 stay free** (apart from the button on GP5) for switches, LEDs or relays.
+- **4 analog inputs** chosen by relays in front of the ADC (relay drives on GP3 to GP0), switched without clicks: the old relay opens before the new one closes, and the sound is muted for 0.2 s.
+- **Source selection**: automatic mode (the last S/PDIF source switched on wins) or manual mode; **Up / Down buttons** on GP7 / GP8, both together switch between auto and manual (see *Source selection*).
+- **Front panel LEDs**: one per S/PDIF input (GP6, GP5, GP4) and one per analog input (on its relay pin). Exactly one LED is lit: the selected source.
+- **Low sound warning**: when the selected source has a signal but stays below −60 dBFS for 10 s (a gap between tracks is not enough), the RGB LED gives a brief white flash every 2 s.
 - **UAC1** USB sound card, 2 channels, **24-bit**, **44.1 / 48 / 88.2 / 96 kHz**, asynchronous endpoint (the board follows the source clock, no resampling).
 - **Bit-transparent**: source samples are passed through unchanged (a 16-bit source arrives zero-padded in the 24-bit format), except the ADC's when its rate is halved.
 - **Safety**:
   - if the host records at a different rate than the source, the board sends **silence** at the requested rate (never audio at the wrong speed);
   - **non-PCM** streams (Dolby Digital, DTS…) are **muted**.
 
-Planned next, step by step: source LEDs and relays on GP0–GP8 (e.g. to choose between several analog sources), source selection from the computer (USB command).
+Planned next: source selection and status from the computer (USB command).
 
 ## Wiring
 
@@ -65,20 +67,36 @@ The ADC board's logic is 3.3 V (WM8782 DVDD): direct connection.
   In master mode the WM8782 always runs at MCLK / 256, or MCLK / 128 with switch 3 in the middle (datasheet). So with this board's crystals, switch 3 on **−** does not give 44.1 / 48 kHz, despite the seller's table: the board stays at 88.2 / 96 kHz, with the ADC set up for 48 kHz, outside its specifications. In the middle, the board runs at 176.4 / 192 kHz, which this firmware refuses (yellow LED): 192 kHz 24-bit stereo does not fit in a full-speed USB Audio Class 1 stream.
 - Input level: the board's input network (10 kΩ / 4.7 kΩ around the WM8782's internal op-amp) gives about **2 Vrms full scale**: line-level sources connect directly.
 
+### Front panel: buttons, LEDs, relays
+
+| RP2350 board | Connect |
+|---|---|
+| **GP7** | **Up** push button to GND |
+| **GP8** | **Down** push button to GND |
+| **GP6, GP5, GP4** | LED of S/PDIF input 1, 2, 3 (LED + 1 kΩ resistor to GND) |
+| **GP3, GP2, GP1, GP0** | relay of analog input 1, 2, 3, 4 (and its LED) |
+
+The buttons use the internal pull-ups. A GPIO cannot drive a relay coil: use a transistor (with a flyback diode) or a relay module. Many modules switch on when their input is **low** ("low level trigger"): build with `-DJBI_RELAY_ACTIVE_LOW=ON`, and use the module's own LEDs. Use one double (DPDT) signal relay per analog input to switch left and right; the relay outputs all go to the ADC board's input (J4). An input that is not wired can be disabled with `-DJBI_ANALOGn_PIN=-1` (analog input 1 always exists, with or without a relay). The debug UART uses GP0: in a `JBI_DEBUG_UART` build, analog input 4 is disabled.
+
 **Powering the ADC board**: its 78M05 regulator needs at least ~7 V on V+. To run it from USB 5 V instead, **bridge the 78M05's input and output** (its two outer pins; the tab/middle pin is ground) and feed V+ from the RP2350 board's 5 V, ideally through a small RC filter (4.7 Ω in series + 470 µF to ground) to keep USB noise off the ADC's analog supply. The LM1117-3.3 that supplies the digital side still has enough headroom.
 
 ### Source selection
 
-A **push button** between **GP5** and **GND** (internal pull-up), and these rules:
+Seven sources, in this order: S/PDIF 1, 2, 3, then analog inputs 1, 2, 3, 4. **Up** moves to the next one, **Down** to the previous one (a press counts when the button is released). **Up and Down together** switch between **auto** and **manual** mode; the board starts in auto mode.
 
-- An S/PDIF input counts as **on** once its signal has been there for 300 ms without a break, and as **off** after 2 s without signal (no flapping on track or rate changes). Most devices send S/PDIF continuously as soon as they are switched on, even when paused: "on" means the source is switched on, not that music is playing.
+- An S/PDIF input counts as **on** once its signal has been there for 300 ms without a break, and as **off** after 2 s without signal (no flapping on track or rate changes). Most devices send S/PDIF continuously as soon as they are switched on, even when paused: "on" means the source is switched on, not that music is playing. The board cannot tell whether an analog source is on.
+
+**Auto mode**
+
 - **The last S/PDIF source switched on wins.** If two come on together, the first in the order 1, 2, 3 wins.
-- If the selected source goes off, the board falls back to the last source switched on that is still on, otherwise to the ADC.
-- **Each press** of the button moves to the next source that is on, in the order S/PDIF 1 → 2 → 3 → ADC → S/PDIF 1…, skipping the sources that are off. The ADC is always in the cycle (as long as its clocks are present), so the turntable can be heard while the TV is on.
-- A choice made with the button holds until a source is switched on (it takes over) or the selected source goes off.
-- A non-PCM S/PDIF stream stays selected (muted, orange LED) so the problem is visible: press the button to move on.
+- If the selected source goes off, the board falls back to the last S/PDIF source switched on that is still on, otherwise to the last analog input chosen.
+- Up / Down go through the S/PDIF sources that are on and the analog inputs (as long as the ADC clocks are present), so the turntable can be heard while the TV is on. This choice holds until an S/PDIF source is switched on (it takes over) or the selected source goes off.
 
-After each change, the LED flashes the number of the new source (see *Status LED*).
+**Manual mode**
+
+- Nothing changes by itself. Up / Down go through all seven inputs, even those without signal, so a source can be chosen before it is switched on.
+
+In both modes, a non-PCM S/PDIF stream stays selected (muted, orange LED) so the problem is visible: press Up or Down to move on.
 
 When the source changes, the host has to record at the new source's rate (e.g. switch CamillaDSP profile): until then it receives silence. With the ADC delivered at 44.1 kHz and 44.1 kHz S/PDIF sources (CD players), the rate never changes.
 
@@ -95,6 +113,7 @@ The WS2812 RGB LED of the TENSTAR RP2350-USB board (GPIO 22) shows the reception
 | **rate colour**, steady | audio is going to the host |
 | rate colour, slow blink | signal present, but the host is not recording |
 | rate colour, alternating with red | the host records at a different rate than the source: it receives silence |
+| brief white flash every 2 s, over the rest | signal present, but the sound has stayed below −60 dBFS for 10 s (source paused or muted) |
 
 Source sample rate colour (the rate delivered to the host: an ADC at 88.2 kHz, halved, shows green):
 
@@ -106,7 +125,7 @@ Source sample rate colour (the rate delivered to the host: an ADC at 88.2 kHz, h
 | 96 kHz | purple |
 | other (unsupported) | yellow |
 
-**Source changes**: after each change, the LED flashes white 1, 2 or 3 times for S/PDIF input 1, 2 or 3, and 4 times for the ADC, then goes back to the normal display.
+**Mode changes**: 1 long white flash = auto, 3 short white flashes = manual, then back to the normal display. The selected source is shown by the front panel LEDs.
 
 If red and green are swapped, your LED expects R,G,B order: rebuild with `-DJBI_STATUS_LED_RGB_ORDER=ON`.
 
@@ -136,11 +155,15 @@ Configuration options (add them to the `cmake -B build …` command):
 | `-DJBI_I2S_BCLK_PIN=<gpio>` | 27 | ADC BCLK |
 | `-DJBI_I2S_LRCLK_PIN=<gpio>` | 28 | ADC LRCLK |
 | `-DJBI_I2S_DATA_PIN=<gpio>` | 29 | ADC data |
-| `-DJBI_SELECT_BUTTON_PIN=<gpio>` | 5 | source selection push button to ground (-1 = none) |
+| `-DJBI_BUTTON_UP_PIN=<gpio>` | 7 | Up push button to ground (-1 = none) |
+| `-DJBI_BUTTON_DOWN_PIN=<gpio>` | 8 | Down push button to ground (-1 = none) |
+| `-DJBI_SPDIF1_LED_PIN=<gpio>` … `SPDIF3_LED_PIN` | 6, 5, 4 | LEDs of S/PDIF inputs 1 to 3 (-1 = none) |
+| `-DJBI_ANALOG1_PIN=<gpio>` … `ANALOG4_PIN` | 3, 2, 1, 0 | relays (and LEDs) of analog inputs 1 to 4 (-1 = input absent; input 1 then has no relay) |
+| `-DJBI_RELAY_ACTIVE_LOW=ON` | OFF | relays switched on by a low level |
 | `-DJBI_STATUS_LED_PIN=<gpio>` | 22 | WS2812 RGB status LED (-1 = none) |
 | `-DJBI_STATUS_LED_BRIGHTNESS=<1..255>` | 32 | maximum LED brightness |
 | `-DJBI_STATUS_LED_RGB_ORDER=ON` | OFF | LED in R,G,B order instead of G,R,B |
-| `-DJBI_DEBUG_UART=ON` | OFF | debug messages on UART0 (GP0 = TX, 115200 baud) |
+| `-DJBI_DEBUG_UART=ON` | OFF | debug messages on UART0 (GP0 = TX, 115200 baud; analog input 4 is then disabled) |
 | `-DJBI_ADC_88K2_TO_44K1=OFF` | ON | ON: an ADC at 88.2 kHz is delivered at 44.1 kHz (halving filter) |
 | `-DJBI_ADC_96K_TO_48K=ON` | OFF | ON: an ADC at 96 kHz is delivered at 48 kHz (halving filter) |
 
@@ -178,7 +201,7 @@ Hold the **BOOT** button while plugging the board in: an `RP2350` drive appears.
 
 4. **Check the safety**: record at 48000 with a 44.1 kHz source. You should get silence, with the LED alternating green and red.
 
-5. **Analog input**: press the button until the LED flashes 4 times (or switch the S/PDIF sources off and wait 2 s). The LED turns green with J1 on 22 (88.2 kHz delivered at 44.1 kHz), purple with J1 on 24 (96 kHz). Then record at that rate:
+5. **Analog input**: press Up or Down until the LED of analog input 1 lights (or switch the S/PDIF sources off and wait 2 s). The RGB LED turns green with J1 on 22 (88.2 kHz delivered at 44.1 kHz), purple with J1 on 24 (96 kHz). Then record at that rate:
 
    ```bash
    arecord -D hw:JukeBoxInput -f S24_3LE -c 2 -r 44100 -d 10 adc.wav    # J1 on 22
@@ -187,9 +210,11 @@ Hold the **BOOT** button while plugging the board in: an `RP2350` drive appears.
 
    To check the noise floor, short the ADC inputs to ground, record a few seconds and look at the RMS level (`sox adc.wav -n stats`).
 
-6. **Several S/PDIF inputs**: switch a second S/PDIF source on. About half a second later the board moves to it, and the LED flashes its number. Press the button to go back to the previous one.
+6. **Several S/PDIF inputs**: switch a second S/PDIF source on. About half a second later the board moves to it, and its LED lights. Press Up or Down to go back.
 
-If something goes wrong, build with `-DJBI_DEBUG_UART=ON` and connect a USB-serial adapter to GP0 (TX) and GND: the board reports S/PDIF lock, ADC clocks, sources switched on and off, button presses, source changes, the rate requested by the host, and a summary every 5 s (ADC re-framings, overflows, buffer underruns).
+7. **Manual mode and low sound**: press Up and Down together (3 short white flashes): nothing switches by itself any more, and Up / Down go through all seven inputs. Pause the source: after 10 s, the RGB LED gives a brief white flash every 2 s. Press Up and Down together again to go back to auto (1 long flash).
+
+If something goes wrong, build with `-DJBI_DEBUG_UART=ON` and connect a USB-serial adapter to GP0 (TX) and GND: the board reports S/PDIF lock, ADC clocks, sources switched on and off, mode and source changes, the rate requested by the host, and a summary every 5 s (ADC re-framings, overflows, buffer underruns).
 
 **Nicer name in `lsusb`**: `lsusb` shows the name from its USB ID database, i.e. "pid.codes Test PID". To show your own name, add a local udev hwdb entry:
 
@@ -206,7 +231,7 @@ sudo systemd-hwdb update
 
 If the LED stays **dim red** in ADC mode, the RP2350 sees no I2S clocks.
 
-**1. Pin probe firmware.** `jbi_pin_probe.uf2` (built with the main firmware) is a small diagnostic firmware: flash it, then run `cat /dev/ttyACM0` (or `screen /dev/ttyACM0`). Every second it prints the activity seen on GP27 (BCLK), GP28 (LRCLK, exact frequency), GP29 (data), GP15 / GP14 / GP26 (S/PDIF inputs 1 to 3), GP5 (button), and GP7 (MCLK, if you temporarily wire the ADC's M pin there). Its LED is green when LRCLK is present, red otherwise. Flash the audio firmware again afterwards.
+**1. Pin probe firmware.** `jbi_pin_probe.uf2` (built with the main firmware) is a small diagnostic firmware: flash it, then run `cat /dev/ttyACM0` (or `screen /dev/ttyACM0`). Every second it prints the activity seen on GP27 (BCLK), GP28 (LRCLK, exact frequency), GP29 (data), GP15 / GP14 / GP26 (S/PDIF inputs 1 to 3) and GP7 / GP8 (buttons), and it lights the outputs GP6 to GP0 one at a time (LEDs and relays), to check their wiring. Its LED is green when LRCLK is present, red otherwise. Flash the audio firmware again afterwards.
 
 **2. Multimeter checks on the ADC board** (DC, black probe on G):
 

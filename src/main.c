@@ -4,21 +4,24 @@
  *
  * Entrée audio numérique USB à base de RP2350 : trois entrées S/PDIF
  * (GP15, GP14, GP26) et une entrée I2S venant d'un ADC WM8782 maître
- * (GP27/28/29), présentées à l'hôte comme une carte son USB d'enregistrement
- * (UAC1, 2 voies, 24 bits, 44,1 / 48 / 88,2 / 96 kHz), sans pilote. Un ADC à
+ * (GP27/28/29) précédé de 4 voies analogiques à relais (GP3 à GP0),
+ * présentées à l'hôte comme une carte son USB d'enregistrement (UAC1,
+ * 2 voies, 24 bits, 44,1 / 48 / 88,2 / 96 kHz), sans pilote. Un ADC à
  * 88,2 kHz est livré à 44,1 kHz (division par 2 de la fréquence, decim2.c).
  *
- * Source : la dernière source S/PDIF allumée gagne, sinon l'ADC ; un bouton
- * poussoir (GP5) passe d'une source présente à la suivante. Voir
- * source_select.c.
+ * Source : mode auto (la dernière source S/PDIF allumée gagne) ou manuel ;
+ * boutons Haut (GP7) et Bas (GP8), les deux ensemble pour changer de mode ;
+ * une LED par entrée S/PDIF (GP6, GP5, GP4). Voir source_select.c et
+ * front_panel.c.
  *
- * La LED RGB (GPIO 22) indique l'état et la fréquence, et le numéro de la
- * source à chaque changement : voir status_led.c.
+ * La LED RGB (GPIO 22) indique l'état, la fréquence et un son très faible :
+ * voir status_led.c.
  */
 #include "pico/stdlib.h"
 #include "tusb.h"
 
 #include "config.h"
+#include "front_panel.h"
 #include "i2s_input.h"
 #include "source_select.h"
 #include "spdif_input.h"
@@ -35,12 +38,12 @@ static void debug_task(void) {
     uint32_t ms = to_ms_since_boot(get_absolute_time());
     if (ms - last_ms < 5000u) return;
     last_ms = ms;
-    jbi_source_t src = source_selected();
-    printf("[etat] source %u | presentes S1 %d S2 %d S3 %d ADC %d | decodeur S/PDIF %d : %lu Hz %s | "
+    printf("[etat] mode %s, source %d%s | S/PDIF allumees %d%d%d | decodeur S/PDIF %d : %lu Hz %s | "
            "ADC %lu Hz (I2S %lu Hz, recadrages %lu) | hote %lu Hz %s | son %s | debordements %lu, vides %lu\n",
-           source_number(src),
-           source_present(SRC_SPDIF1), source_present(SRC_SPDIF2),
-           source_present(SRC_SPDIF3), source_present(SRC_ADC),
+           source_mode() == MODE_AUTO ? "auto" : "manuel",
+           (int)source_selected(),
+           source_is_quiet() ? " (son faible)" : "",
+           source_present(SRC_SPDIF1), source_present(SRC_SPDIF2), source_present(SRC_SPDIF3),
            spdif_input_selected() + 1,
            (unsigned long)spdif_input_rate(),
            spdif_input_is_pcm() ? "PCM" : "non-audio",
@@ -74,13 +77,14 @@ int main(void) {
     };
     spdif_input_init(spdif_pins);
     i2s_input_init(JBI_I2S_BCLK_PIN, JBI_I2S_LRCLK_PIN, JBI_I2S_DATA_PIN);
-    source_select_init(JBI_SELECT_BUTTON_PIN);
+    front_panel_init();
+    source_select_init();
 
     while (true) {
         tud_task();                                 /* USB : requêtes et paquets audio */
         jbi_source_t src = source_select_task();    /* choix de la source */
         spdif_input_task(source_is_spdif(src));     /* S/PDIF : état + transfert */
-        i2s_input_task(src == SRC_ADC);             /* ADC : fréquence + transfert */
+        i2s_input_task(source_is_analog(src));      /* ADC : fréquence + transfert */
         status_led_task();                          /* LED : couleur selon l'état */
         debug_task();
     }

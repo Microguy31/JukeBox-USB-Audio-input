@@ -9,10 +9,12 @@
  *   GP28  LRCLK    fréquence exacte (comptage des fronts sur 100 ms)
  *   GP27  BCLK     activité et fréquence approximative (scrutation)
  *   GP29  DATA     activité
- *   GP7   MCLK     fréquence exacte, si la broche M de l'ADC y est reliée
- *                  provisoirement (facultatif, pour vérifier les quartz)
  *   GP15, GP14, GP26  entrées S/PDIF 1, 2, 3 : activité
- *   GP5   bouton de choix de la source : relâché / appuyé
+ *   GP7, GP8       boutons Haut, Bas : relâché / appuyé
+ *
+ * Elle allume aussi, à tour de rôle, une seule des sorties GP6 à GP0 (LED
+ * des entrées S/PDIF, relais des voies analogiques), pour vérifier leur
+ * câblage. Avec des relais actifs à l'état bas, la logique est inversée.
  *
  * LED RGB (GPIO 22) : verte si LRCLK est présent, rouge sinon.
  */
@@ -21,7 +23,6 @@
 #include "pico/stdlib.h"
 #include "hardware/clocks.h"
 #include "hardware/pio.h"
-#include "hardware/pwm.h"
 #include "hardware/structs/sio.h"
 
 #include "ws2812.pio.h"
@@ -29,35 +30,18 @@
 #define PIN_BCLK    27
 #define PIN_LRCLK   28
 #define PIN_DATA    29
-#define PIN_BUTTON  5
-#define PIN_MCLK    7      /* PWM3 voie B : comptage matériel des fronts */
+#define PIN_UP      7
+#define PIN_DOWN    8
 #define PIN_LED     22
 
 static const uint spdif_pins[3] = { 15, 14, 26 };
 
-/* ---- Comptage exact des fronts montants par le PWM (broches impaires) -- */
-static void pwm_counter_init(uint pin) {
-    uint slice = pwm_gpio_to_slice_num(pin);
-    pwm_config c = pwm_get_default_config();
-    pwm_config_set_clkdiv_mode(&c, PWM_DIV_B_RISING);
-    pwm_config_set_clkdiv(&c, 1.0f);
-    pwm_init(slice, &c, false);
-    gpio_set_function(pin, GPIO_FUNC_PWM);
-}
-
-/* Fréquence en Hz mesurée sur window_us (compteur 16 bits : fenêtre courte
- * pour les fréquences élevées). */
-static uint32_t pwm_measure_hz(uint pin, uint32_t window_us) {
-    uint slice = pwm_gpio_to_slice_num(pin);
-    pwm_set_counter(slice, 0);
-    uint64_t t0 = time_us_64();
-    pwm_set_enabled(slice, true);
-    busy_wait_us_32(window_us);
-    pwm_set_enabled(slice, false);
-    uint64_t dt = time_us_64() - t0;
-    uint32_t n = pwm_get_counter(slice);
-    return (uint32_t)(((uint64_t)n * 1000000u + dt / 2) / dt);
-}
+/* Sorties testées à tour de rôle : LED S/PDIF 1, 2, 3 puis relais 1 à 4. */
+static const uint out_pins[7]          = { 6, 5, 4, 3, 2, 1, 0 };
+static const char *const out_names[7] = {
+    "LED S/PDIF 1", "LED S/PDIF 2", "LED S/PDIF 3",
+    "relais voie 1", "relais voie 2", "relais voie 3", "relais voie 4",
+};
 
 /* ---- Comptage par scrutation ------------------------------------------- */
 
@@ -144,30 +128,40 @@ int main(void) {
         input_init(spdif_pins[i]);
         gpio_pull_down(spdif_pins[i]);
     }
-    input_init(PIN_BUTTON);
-    gpio_pull_up(PIN_BUTTON);
-    pwm_counter_init(PIN_MCLK);
+    input_init(PIN_UP);
+    gpio_pull_up(PIN_UP);
+    input_init(PIN_DOWN);
+    gpio_pull_up(PIN_DOWN);
+    for (unsigned i = 0; i < 7; i++) {
+        gpio_init(out_pins[i]);
+        gpio_put(out_pins[i], 0);
+        gpio_set_dir(out_pins[i], GPIO_OUT);
+    }
     led_init();
     led_set(16, 16, 16);
 
     for (uint32_t n = 1;; n++) {
+        unsigned out = (n - 1u) % 7u;                          /* sortie allumée ce tour-ci */
+        for (unsigned i = 0; i < 7; i++) gpio_put(out_pins[i], i == out);
+
         uint32_t lrclk = poll_count_hz(PIN_LRCLK, 100000);    /* 100 ms */
-        uint32_t mclk  = pwm_measure_hz(PIN_MCLK, 1000);      /* 1 ms */
         uint32_t bclk  = poll_rising_hz(PIN_BCLK);
         uint32_t data  = poll_rising_hz(PIN_DATA);
         uint32_t spdif[3];
         for (unsigned i = 0; i < 3; i++) spdif[i] = poll_rising_hz(spdif_pins[i]);
-        bool pressed = !gpio_get(PIN_BUTTON);
+        bool up   = !gpio_get(PIN_UP);
+        bool down = !gpio_get(PIN_DOWN);
 
         printf("\n--- sonde #%lu ---\n", (unsigned long)n);
         print_hz("GP28 LRCLK", lrclk, true);
         print_hz("GP27 BCLK", bclk, false);
         print_hz("GP29 DATA", data, false);
-        print_hz("GP7  MCLK", mclk, true);
         print_hz("GP15 S/PDIF 1", spdif[0], false);
         print_hz("GP14 S/PDIF 2", spdif[1], false);
         print_hz("GP26 S/PDIF 3", spdif[2], false);
-        printf("  %-18s : %s\n", "GP5  bouton", pressed ? "appuye" : "relache");
+        printf("  %-18s : %s\n", "GP7  bouton Haut", up ? "appuye" : "relache");
+        printf("  %-18s : %s\n", "GP8  bouton Bas", down ? "appuye" : "relache");
+        printf("  %-18s : GP%u (%s)\n", "sortie allumee", out_pins[out], out_names[out]);
         if (lrclk > 1000 && bclk > 0) {
             printf("  => horloges I2S presentes, BCLK/LRCLK ~ %lu\n",
                    (unsigned long)(bclk / lrclk));

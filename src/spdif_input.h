@@ -25,9 +25,11 @@ int  spdif_input_selected(void);    /* entrée décodée, -1 = aucune */
 
 /* true si un signal a été vu sur l'entrée idx depuis l'appel précédent. */
 bool spdif_input_activity(uint8_t idx);
+bool spdif_input_exists(uint8_t idx);   /* entrée câblée (broche configurée) */
 
 /* À appeler en boucle : suit l'état du décodeur et vide son tampon, vers la
- * carte son USB si forward est vrai (entrée décodée = source choisie). */
+ * carte son USB si forward est vrai (entrée décodée = source choisie) ; dans
+ * ce cas, les crêtes vont aussi à la mesure de niveau (level_meter). */
 void spdif_input_task(bool forward);
 
 /* État du décodeur, pour la LED et le debug. */

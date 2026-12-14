@@ -26,9 +26,10 @@
 #include "hardware/sync.h"
 #include "spdif_rx.h"
 
+#include "config.h"
+#include "level_meter.h"
 #include "spdif_input.h"
 #include "uac1_capture.h"
-#include "config.h"
 
 /* Période de lecture de l'état (verrouillage, bits de statut de voie). */
 #define STATE_POLL_US   10000u
@@ -74,6 +75,10 @@ static void input_pin_init(uint pin) {
     gpio_pull_down(pin);                    /* pas de récepteur : 0 stable */
     gpio_set_inover(pin, GPIO_OVERRIDE_NORMAL);
     edges_latched(pin);                     /* oublie les fronts passés */
+}
+
+bool spdif_input_exists(uint8_t idx) {
+    return idx < JBI_NUM_SPDIF && pins[idx] >= 0;
 }
 
 bool spdif_input_activity(uint8_t idx) {
@@ -182,7 +187,17 @@ void spdif_input_task(bool forward) {
         uint32_t *buf;
         uint32_t got = spdif_rx_read_fifo(&buf, count & ~1u);
         if (got < 2u) break;
-        if (forward) uac1_capture_push_spdif(buf, got / 2u);
+        if (forward) {
+            /* Crête du bloc (bits 27..4 = échantillon 24 bits), pour la
+             * détection de son faible. */
+            uint32_t peak = 0;
+            for (uint32_t i = 0; i < got; i++) {
+                uint32_t a = level_abs24(((int32_t)(buf[i] << 4)) >> 8);
+                if (a > peak) peak = a;
+            }
+            level_feed(peak);
+            uac1_capture_push_spdif(buf, got / 2u);
+        }
     }
 }
 

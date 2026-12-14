@@ -5,9 +5,13 @@
  * Les broches se règlent depuis CMake (JBI_SPDIF1_PIN, JBI_I2S_BCLK_PIN...) ;
  * les valeurs ci-dessous ne servent que si elles ne sont pas fournies.
  *
- * Répartition par défaut (TENSTAR RP2350-USB) : S/PDIF sur GP15, GP14 et
- * GP26, ADC sur GP27 à 29, bouton sur GP5 ; GP0 à GP8 restent pour des
- * interrupteurs, LED ou relais.
+ * Répartition par défaut (TENSTAR RP2350-USB) :
+ *   GP15, GP14, GP26   entrées S/PDIF 1, 2, 3
+ *   GP27, GP28, GP29   ADC : BCLK, LRCLK, données
+ *   GP6, GP5, GP4      LED des entrées S/PDIF 1, 2, 3
+ *   GP3, GP2, GP1, GP0 relais (et LED) des voies analogiques 1 à 4
+ *   GP7, GP8           boutons Haut, Bas
+ *   GP22               LED RGB d'état
  */
 #ifndef JBI_CONFIG_H
 #define JBI_CONFIG_H
@@ -36,9 +40,44 @@
 #define JBI_I2S_DATA_PIN        29
 #endif
 
-/* Bouton poussoir de choix de la source, vers la masse ; -1 = aucun. */
-#ifndef JBI_SELECT_BUTTON_PIN
-#define JBI_SELECT_BUTTON_PIN   5
+/* Boutons poussoirs vers la masse : Haut, Bas ; les deux ensemble =
+ * bascule auto / manuel. -1 = aucun. */
+#ifndef JBI_BUTTON_UP_PIN
+#define JBI_BUTTON_UP_PIN       7
+#endif
+#ifndef JBI_BUTTON_DOWN_PIN
+#define JBI_BUTTON_DOWN_PIN     8
+#endif
+
+/* LED des entrées S/PDIF (allumée = entrée choisie) ; -1 = aucune. */
+#ifndef JBI_SPDIF1_LED_PIN
+#define JBI_SPDIF1_LED_PIN      6
+#endif
+#ifndef JBI_SPDIF2_LED_PIN
+#define JBI_SPDIF2_LED_PIN      5
+#endif
+#ifndef JBI_SPDIF3_LED_PIN
+#define JBI_SPDIF3_LED_PIN      4
+#endif
+
+/* Voies analogiques : commande du relais (et de sa LED) qui amène la voie à
+ * l'ADC ; -1 = voie absente (la voie 1 existe toujours, avec ou sans relais). */
+#define JBI_NUM_ANALOG          4
+#ifndef JBI_ANALOG1_PIN
+#define JBI_ANALOG1_PIN         3
+#endif
+#ifndef JBI_ANALOG2_PIN
+#define JBI_ANALOG2_PIN         2
+#endif
+#ifndef JBI_ANALOG3_PIN
+#define JBI_ANALOG3_PIN         1
+#endif
+#ifndef JBI_ANALOG4_PIN
+#define JBI_ANALOG4_PIN         0
+#endif
+/* 1 : relais actif à l'état bas (modules « low level trigger »). */
+#ifndef JBI_RELAY_ACTIVE_LOW
+#define JBI_RELAY_ACTIVE_LOW    0
 #endif
 
 #ifndef JBI_STATUS_LED_PIN
