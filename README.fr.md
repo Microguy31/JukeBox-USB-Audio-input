@@ -8,13 +8,14 @@ Usage typique : une **entrée pour [CamillaDSP](https://github.com/HEnquist/cami
 
 Firmware épuré, construit à partir de briques de [DSPi](https://github.com/WeebLabs/DSPi) (pilote de capture USB, récepteur I2S) et de [pico_spdif_rx](https://github.com/elehobica/pico_spdif_rx) (récepteur S/PDIF).
 
-## État : v2 — entrée S/PDIF + entrée analogique (ADC I2S)
+## État : v3 — entrée S/PDIF + entrée analogique (ADC I2S)
 
 - 1 entrée S/PDIF (Toslink) sur **GP15**.
 - 1 **entrée I2S** pour une carte ADC maître de ses horloges (réglages de la carte WM8782 ci-dessous) sur **GP2 / GP3 / GP4** ; sa fréquence est détectée automatiquement.
+- **ADC à 88,2 kHz livré à 44,1 kHz** (par défaut) : le RP2350 divise la fréquence par 2 avec un filtre demi-bande à phase linéaire, plat à ±0,00003 dB jusqu'à 20 kHz, qui atténue de plus de 110 dB au-delà de 24,1 kHz (rien ne se replie dans l'audible). Un lecteur CD en S/PDIF et l'entrée analogique ont alors la même fréquence, donc les mêmes réglages CamillaDSP. En option : 96 kHz → 48 kHz.
 - **Choix de la source** : automatique (le S/PDIF passe en priorité dès qu'il a du signal, sinon l'ADC), ou **ADC forcé** par un interrupteur sur **GP5**.
 - Carte son USB **UAC1**, 2 voies, **24 bits**, **44,1 / 48 / 88,2 / 96 kHz**, endpoint asynchrone (le module suit l'horloge de la source, sans rééchantillonnage).
-- **Transparence** : les échantillons de la source sont transmis tels quels (une source 16 bits arrive complétée de zéros dans le format 24 bits).
+- **Transparence** : les échantillons de la source sont transmis tels quels (une source 16 bits arrive complétée de zéros dans le format 24 bits), sauf ceux de l'ADC quand sa fréquence est divisée par 2.
 - **Sécurité** :
   - si l'hôte enregistre à une autre fréquence que la source, le module envoie du **silence** au débit demandé (jamais de son à la mauvaise vitesse) ;
   - un flux **non-PCM** (Dolby Digital, DTS…) est **coupé**.
@@ -48,7 +49,7 @@ La logique de la carte ADC est en 3,3 V (DVDD du WM8782) : branchement direct.
 **Réglages de la carte ADC** (carte WM8782 à deux quartz, cavaliers J1 / J3 et inverseurs 3 positions S1) :
 
 - **Mode maître** : la carte fabrique ses horloges avec ses quartz, le RP2350 ne fait qu'écouter. **J3 sur M** garde l'oscillateur de la carte comme source d'horloge.
-- **J1 sur 24** (24,576 MHz → **96 kHz**) ou **sur 22** (22,5792 MHz → **88,2 kHz**).
+- **J1 sur 22** (22,5792 MHz → 88,2 kHz, **livré à 44,1 kHz**) ou **sur 24** (24,576 MHz → **96 kHz**, ou 48 kHz avec l'option `JBI_ADC_96K_TO_48K`).
 - **S1** : quatre inverseurs à trois positions, numérotés de 1 à 4 sur le boîtier, positions **+** / **0** (milieu) / **−**. Correspondance d'après le tableau du vendeur :
 
   | S1 | Broche du WM8782 | + | 0 (milieu) | − | Réglage |
@@ -70,7 +71,7 @@ Un interrupteur entre **GP5** et **GND** (tirage interne vers le haut) :
 - **ouvert** : automatique. Le S/PDIF est choisi dès qu'il est verrouillé depuis 300 ms ; retour à l'ADC après 2 s sans signal S/PDIF (pas de va-et-vient aux changements de piste). Un flux S/PDIF non-PCM reste sélectionné (coupé, LED orange) pour que le problème se voie.
 - **fermé** : l'ADC est utilisé, quoi qu'il arrive sur le S/PDIF.
 
-Quand la source change, l'hôte doit enregistrer à la fréquence de la nouvelle source (par exemple en changeant de profil CamillaDSP) : d'ici là, il reçoit du silence.
+Quand la source change, l'hôte doit enregistrer à la fréquence de la nouvelle source (par exemple en changeant de profil CamillaDSP) : d'ici là, il reçoit du silence. Avec l'ADC livré à 44,1 kHz et des sources S/PDIF à 44,1 kHz (lecteurs CD), la fréquence ne change jamais.
 
 ## LED d'état
 
@@ -86,7 +87,7 @@ La LED RGB WS2812 de la TENSTAR RP2350-USB (GPIO 22) indique l'état de la réce
 | couleur de la fréquence, clignote lentement | signal présent, mais l'hôte n'enregistre pas |
 | couleur de la fréquence, alterne avec du rouge | l'hôte enregistre à une autre fréquence que la source : il reçoit du silence |
 
-Couleur de la fréquence de la source :
+Couleur de la fréquence de la source (celle qui est livrée à l'hôte : un ADC à 88,2 kHz, divisé par 2, s'affiche en vert) :
 
 | Fréquence | Couleur |
 |---|---|
@@ -127,6 +128,10 @@ Options de configuration (à ajouter à la commande `cmake -B build …`) :
 | `-DJBI_STATUS_LED_BRIGHTNESS=<1..255>` | 32 | luminosité maximale de la LED |
 | `-DJBI_STATUS_LED_RGB_ORDER=ON` | OFF | LED en ordre R,V,B au lieu de V,R,B |
 | `-DJBI_DEBUG_UART=ON` | OFF | messages de debug sur l'UART0 (GP0 = TX, 115200 bauds) |
+| `-DJBI_ADC_88K2_TO_44K1=OFF` | ON | ON : un ADC à 88,2 kHz est livré à 44,1 kHz (filtre de division par 2) |
+| `-DJBI_ADC_96K_TO_48K=ON` | OFF | ON : un ADC à 96 kHz est livré à 48 kHz (filtre de division par 2) |
+
+Les coefficients du filtre de division par 2 (`src/halfband_coefs.h`) sont générés par `tools/gen_halfband.py` (numpy et scipy), qui ne sert que pour modifier le filtre.
 
 ## Flasher
 
@@ -160,10 +165,11 @@ Maintiens le bouton **BOOT** en branchant la carte : un lecteur `RP2350` appara�
 
 4. **Vérifier la sécurité** : enregistre à 48000 avec une source à 44,1 kHz. Tu dois obtenir du silence, et la LED alterne vert et rouge.
 
-5. **Entrée analogique** : ferme l'interrupteur de GP5 (ou débranche la source S/PDIF et attends 2 s) ; la LED passe au violet (96 kHz). Puis :
+5. **Entrée analogique** : ferme l'interrupteur de GP5 (ou débranche la source S/PDIF et attends 2 s). La LED passe au vert avec J1 sur 22 (88,2 kHz livré à 44,1 kHz), au violet avec J1 sur 24 (96 kHz). Enregistre ensuite à cette fréquence :
 
    ```bash
-   arecord -D hw:JukeBoxInput -f S24_3LE -c 2 -r 96000 -d 10 adc.wav
+   arecord -D hw:JukeBoxInput -f S24_3LE -c 2 -r 44100 -d 10 adc.wav    # J1 sur 22
+   arecord -D hw:JukeBoxInput -f S24_3LE -c 2 -r 96000 -d 10 adc.wav    # J1 sur 24
    ```
 
    Pour mesurer le bruit de fond, mets les entrées de l'ADC à la masse, enregistre quelques secondes et regarde le niveau RMS (`sox adc.wav -n stats`).

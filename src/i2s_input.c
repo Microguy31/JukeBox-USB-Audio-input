@@ -13,6 +13,11 @@
  * annoncée qu'après deux fenêtres concordantes ; une fenêtre vide (horloges
  * absentes) la remet à 0 immédiatement.
  *
+ * Division par 2 : une carte à 88,2 kHz est livrée à 44,1 kHz (option
+ * JBI_ADC_88K2_TO_44K1, active par défaut), et à 96 kHz à 48 kHz si
+ * JBI_ADC_96K_TO_48K est active. Le filtre (decim2.c) ne tourne que
+ * lorsque l'hôte reçoit vraiment le son.
+ *
  * Ressources : PIO2 (le PIO0 est au S/PDIF, le PIO1 à la LED) et un canal
  * DMA pris en dehors de ceux du S/PDIF (voir claim_dma_channel()).
  */
@@ -25,6 +30,7 @@
 #include "i2s_rx_slave.pio.h"
 
 #include "config.h"
+#include "decim2.h"
 #include "i2s_input.h"
 #include "uac1_capture.h"
 #include "usb_descriptors.h"
@@ -51,8 +57,16 @@ static uint32_t window_start_us;
 static uint32_t window_words;
 static uint32_t candidate_rate;
 static uint8_t  candidate_count;
-static uint32_t cur_rate;
+static uint32_t cur_rate;            /* fréquence mesurée sur l'I2S */
 static uint32_t slip_count;
+
+/* Division par 2 de la fréquence (decim2.c), par blocs de DEC_BLOCK_IN
+ * trames d'entrée. */
+#define DEC_BLOCK_IN        256u
+static decim2_t decim;
+static bool     halving;             /* livrée = moitié de la mesurée */
+static bool     decim_running;       /* l'historique du filtre est valide */
+static int32_t  dec_out[2u * (DEC_BLOCK_IN / 2u + 1u)];
 
 /* Copie du programme PIO dont on réécrit les « wait gpio » avec les vraies
  * broches : index 0 -> BCLK, index 1 -> LRCLK. */
@@ -137,6 +151,19 @@ void i2s_input_init(uint8_t bclk_pin, uint8_t lrclk_pin, uint8_t data_pin) {
             bclk_pin, lrclk_pin, data_pin, dma_ch);
 }
 
+static bool rate_is_halved(uint32_t rate) {
+    return (JBI_ADC_88K2_TO_44K1 && rate == 88200u) ||
+           (JBI_ADC_96K_TO_48K   && rate == 96000u);
+}
+
+/* Nouvelle fréquence mesurée : choisit la division par 2 et repart d'un
+ * filtre vide. */
+static void set_rate(uint32_t rate) {
+    cur_rate      = rate;
+    halving       = rate_is_halved(rate);
+    decim_running = false;
+}
+
 /* Fin de fenêtre de mesure : met à jour la fréquence annoncée. */
 static void update_rate(uint32_t now_us) {
     uint32_t elapsed = now_us - window_start_us;
@@ -155,7 +182,7 @@ static void update_rate(uint32_t now_us) {
         candidate_rate  = 0;
         candidate_count = 0;
         if (cur_rate != 0) JBI_LOG("[i2s] pas d'horloge\n");
-        cur_rate = 0;
+        set_rate(0);
         return;
     }
     if (measured != candidate_rate) {
@@ -165,8 +192,32 @@ static void update_rate(uint32_t now_us) {
     }
     if (candidate_count < 2) candidate_count++;
     if (candidate_count >= 2 && cur_rate != measured) {
-        cur_rate = measured;
-        JBI_LOG("[i2s] horloges presentes : %lu Hz\n", (unsigned long)cur_rate);
+        set_rate(measured);
+        JBI_LOG("[i2s] horloges presentes : %lu Hz, livre a %lu Hz\n",
+                (unsigned long)cur_rate, (unsigned long)i2s_input_rate());
+    }
+}
+
+/* Envoie des trames à la carte son, en divisant la fréquence par 2 si besoin. */
+static void forward_frames(const uint32_t *words, uint32_t frames) {
+    if (!halving) {
+        uac1_capture_push_i2s(words, frames);
+        return;
+    }
+    if (!uac1_capture_is_live()) {      /* personne n'écoute : pas de calcul */
+        decim_running = false;
+        return;
+    }
+    if (!decim_running) {               /* reprise : on part du silence */
+        decim2_reset(&decim);
+        decim_running = true;
+    }
+    while (frames) {
+        uint32_t n   = frames < DEC_BLOCK_IN ? frames : DEC_BLOCK_IN;
+        uint32_t out = decim2_process_i2s(&decim, words, n, dec_out);
+        uac1_capture_push_pcm24(dec_out, out);
+        words  += 2u * n;
+        frames -= n;
     }
 }
 
@@ -184,7 +235,9 @@ void i2s_input_task(bool forward) {
         uint32_t chunk = RING_WORDS - rd;           /* jusqu'à la fin de l'anneau */
         if (chunk > avail) chunk = avail;
         if (forward) {
-            uac1_capture_push_i2s(&ring[rd], chunk / 2u);
+            forward_frames(&ring[rd], chunk / 2u);
+        } else {
+            decim_running = false;
         }
         rd = (rd + chunk) & RING_MASK;
         avail -= chunk;
@@ -197,5 +250,6 @@ void i2s_input_task(bool forward) {
     }
 }
 
-uint32_t i2s_input_rate(void)       { return cur_rate; }
+uint32_t i2s_input_rate(void)       { return halving ? cur_rate / 2u : cur_rate; }
+uint32_t i2s_input_raw_rate(void)   { return cur_rate; }
 uint32_t i2s_input_slip_count(void) { return slip_count; }
