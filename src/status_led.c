@@ -18,6 +18,9 @@
  *   alterne avec du rouge       l'hôte enregistre à une autre fréquence
  *                               que la source : il reçoit du silence
  *
+ *   Changement de source : 1 à 3 éclairs blancs pour les S/PDIF 1 à 3,
+ *   4 pour l'ADC, puis retour à l'affichage normal.
+ *
  * La LED est pilotée par une machine à états du PIO1 (le PIO0 est réservé au
  * récepteur S/PDIF). On ne lui envoie une couleur que lorsqu'elle change.
  */
@@ -62,6 +65,12 @@ rgb_t status_led_color(const status_t *st, uint32_t ms) {
     if (st->usb_suspended) {
         return COL_OFF;
     }
+    /* Numéro de la nouvelle source : n éclairs, puis une période éteinte. */
+    if (st->flash_count && st->flash_ms < (st->flash_count + 1u) * FLASH_PERIOD_MS) {
+        bool on = st->flash_ms < st->flash_count * FLASH_PERIOD_MS &&
+                  (st->flash_ms % FLASH_PERIOD_MS) < FLASH_ON_MS;
+        return on ? COL_WHITE : COL_OFF;
+    }
     if (!st->usb_mounted) {
         return blink(ms, 1000) ? COL_WHITE : COL_OFF;
     }
@@ -98,6 +107,9 @@ rgb_t status_led_color(const status_t *st, uint32_t ms) {
 static uint     led_sm;
 static uint32_t last_word = 0xFFFFFFFFu;    /* force le premier envoi */
 static uint32_t last_refresh_ms;
+static jbi_source_t shown_src = SRC_NONE;   /* source déjà annoncée */
+static uint8_t  flash_count;
+static uint32_t flash_start_ms;
 
 /* Applique la luminosité maximale (JBI_STATUS_LED_BRIGHTNESS sur 255). */
 static inline uint8_t scale(uint8_t v) {
@@ -143,6 +155,19 @@ void status_led_task(void) {
     if ((uint32_t)(ms - last_refresh_ms) < LED_REFRESH_MS) return;
     last_refresh_ms = ms;
 
+    /* Changement de source (sauf la première, au démarrage) : on l'annonce. */
+    jbi_source_t src = source_selected();
+    if (src != shown_src) {
+        if (shown_src != SRC_NONE) {
+            flash_count    = source_number(src);
+            flash_start_ms = ms;
+        }
+        shown_src = src;
+    }
+    if (flash_count && (uint32_t)(ms - flash_start_ms) >= (flash_count + 1u) * FLASH_PERIOD_MS) {
+        flash_count = 0;                        /* annonce terminée */
+    }
+
     status_t st = {
         .usb_mounted    = tud_mounted(),
         .usb_suspended  = tud_suspended(),
@@ -150,6 +175,8 @@ void status_led_task(void) {
         .src_pcm        = source_is_pcm(),
         .host_recording = uac1_capture_is_streaming(),
         .host_rate      = uac1_capture_host_rate(),
+        .flash_count    = flash_count,
+        .flash_ms       = ms - flash_start_ms,
     };
     led_show(status_led_color(&st, ms));
 }

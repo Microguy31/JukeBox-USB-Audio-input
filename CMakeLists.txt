@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.13)
 # ---------------------------------------------------------------------------
 # RP2350 USB digital audio input — entrée audio numérique USB à base de RP2350
 #
-# Entrées S/PDIF et I2S (ADC WM8782) -> carte son USB "enregistrement"
+# 3 entrées S/PDIF et 1 entrée I2S (ADC WM8782) -> carte son USB "enregistrement"
 # (UAC1, 24 bits, 44,1 / 48 / 88,2 / 96 kHz), sans pilote sous Linux.
 # ---------------------------------------------------------------------------
 
@@ -19,11 +19,13 @@ set(CMAKE_CXX_STANDARD 17)
 pico_sdk_init()
 
 # --- Options matérielles (modifiables avec -D... à la configuration) -------
-set(JBI_SPDIF_RX_PIN 15 CACHE STRING "GPIO de l'entrée S/PDIF (sortie du récepteur Toslink)")
-set(JBI_I2S_BCLK_PIN 2 CACHE STRING "GPIO BCLK de l'ADC I2S (WM8782 maître)")
-set(JBI_I2S_LRCLK_PIN 3 CACHE STRING "GPIO LRCLK de l'ADC I2S")
-set(JBI_I2S_DATA_PIN 4 CACHE STRING "GPIO données de l'ADC I2S")
-set(JBI_FORCE_ADC_PIN 5 CACHE STRING "GPIO de l'interrupteur « ADC forcé » vers la masse (-1 = aucun)")
+set(JBI_SPDIF1_PIN 15 CACHE STRING "GPIO de l'entrée S/PDIF 1 (sortie du récepteur Toslink, -1 = aucune)")
+set(JBI_SPDIF2_PIN 14 CACHE STRING "GPIO de l'entrée S/PDIF 2 (-1 = aucune)")
+set(JBI_SPDIF3_PIN 26 CACHE STRING "GPIO de l'entrée S/PDIF 3 (-1 = aucune)")
+set(JBI_I2S_BCLK_PIN 27 CACHE STRING "GPIO BCLK de l'ADC I2S (WM8782 maître)")
+set(JBI_I2S_LRCLK_PIN 28 CACHE STRING "GPIO LRCLK de l'ADC I2S")
+set(JBI_I2S_DATA_PIN 29 CACHE STRING "GPIO données de l'ADC I2S")
+set(JBI_SELECT_BUTTON_PIN 5 CACHE STRING "GPIO du bouton poussoir de choix de la source, vers la masse (-1 = aucun)")
 set(JBI_STATUS_LED_PIN 22 CACHE STRING "GPIO de la LED RGB WS2812 d'état (-1 = pas de LED)")
 set(JBI_STATUS_LED_BRIGHTNESS 32 CACHE STRING "Luminosité max de la LED d'état (1..255)")
 option(JBI_STATUS_LED_RGB_ORDER "LED en ordre R,V,B (par défaut V,R,B, l'ordre WS2812)" OFF)
@@ -65,11 +67,13 @@ else()
 endif()
 
 target_compile_definitions(jukebox_usb_audio_input PRIVATE
-    JBI_SPDIF_RX_PIN=${JBI_SPDIF_RX_PIN}
+    JBI_SPDIF1_PIN=${JBI_SPDIF1_PIN}
+    JBI_SPDIF2_PIN=${JBI_SPDIF2_PIN}
+    JBI_SPDIF3_PIN=${JBI_SPDIF3_PIN}
     JBI_I2S_BCLK_PIN=${JBI_I2S_BCLK_PIN}
     JBI_I2S_LRCLK_PIN=${JBI_I2S_LRCLK_PIN}
     JBI_I2S_DATA_PIN=${JBI_I2S_DATA_PIN}
-    JBI_FORCE_ADC_PIN=${JBI_FORCE_ADC_PIN}
+    JBI_SELECT_BUTTON_PIN=${JBI_SELECT_BUTTON_PIN}
     JBI_STATUS_LED_PIN=${JBI_STATUS_LED_PIN}
     JBI_STATUS_LED_BRIGHTNESS=${JBI_STATUS_LED_BRIGHTNESS}
     JBI_STATUS_LED_RGB_ORDER=${JBI_LED_ORDER}
@@ -98,7 +102,7 @@ else()
 endif()
 
 pico_set_program_name(jukebox_usb_audio_input "JukeBox USB Audio Input")
-pico_set_program_version(jukebox_usb_audio_input "0.3.0")
+pico_set_program_version(jukebox_usb_audio_input "0.4.0")
 
 pico_add_extra_outputs(jukebox_usb_audio_input)
 

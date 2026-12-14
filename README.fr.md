@@ -2,45 +2,48 @@
 
 [English](README.md) | **Français**
 
-Une **entrée audio numérique USB bon marché** : une carte RP2350 à quelques euros et un récepteur Toslink suffisent pour faire entrer une source S/PDIF dans un ordinateur, et une carte ADC I2S (WM8782) ajoute une entrée analogique. Branchée en USB, la carte apparaît comme une **carte son d'enregistrement**, sans pilote sous Linux.
+Une **entrée audio numérique USB bon marché** : une carte RP2350 à quelques euros et jusqu'à trois récepteurs Toslink font entrer des sources S/PDIF dans un ordinateur, et une carte ADC I2S (WM8782) ajoute une entrée analogique. Branchée en USB, la carte apparaît comme une **carte son d'enregistrement**, sans pilote sous Linux.
 
 Usage typique : une **entrée pour [CamillaDSP](https://github.com/HEnquist/camilladsp)** sur un petit ordinateur Linux (box TV sous Armbian, Raspberry Pi…), pour filtrer un lecteur CD, une TV ou un lecteur réseau. À l'origine, le projet sert d'entrée à un jukebox maison (X96 Max+ / MPD / CamillaDSP), d'où le nom du dépôt et de la carte USB.
 
 Firmware épuré, construit à partir de briques de [DSPi](https://github.com/WeebLabs/DSPi) (pilote de capture USB, récepteur I2S) et de [pico_spdif_rx](https://github.com/elehobica/pico_spdif_rx) (récepteur S/PDIF).
 
-## État : v3 — entrée S/PDIF + entrée analogique (ADC I2S)
+## État : v4 — 3 entrées S/PDIF + entrée analogique (ADC I2S)
 
-- 1 entrée S/PDIF (Toslink) sur **GP15**.
-- 1 **entrée I2S** pour une carte ADC maître de ses horloges (réglages de la carte WM8782 ci-dessous) sur **GP2 / GP3 / GP4** ; sa fréquence est détectée automatiquement.
+- 3 entrées S/PDIF (Toslink) sur **GP15, GP14 et GP26**. Un seul décodeur suit l'entrée choisie (une bascule prend environ une demi-seconde) ; les autres entrées sont seulement surveillées.
+- 1 **entrée I2S** pour une carte ADC maître de ses horloges (réglages de la carte WM8782 ci-dessous) sur **GP27 / GP28 / GP29** ; sa fréquence est détectée automatiquement.
 - **ADC à 88,2 kHz livré à 44,1 kHz** (par défaut) : le RP2350 divise la fréquence par 2 avec un filtre demi-bande à phase linéaire, plat à ±0,00003 dB jusqu'à 20 kHz, qui atténue de plus de 110 dB au-delà de 24,1 kHz (rien ne se replie dans l'audible). Un lecteur CD en S/PDIF et l'entrée analogique ont alors la même fréquence, donc les mêmes réglages CamillaDSP. En option : 96 kHz → 48 kHz.
-- **Choix de la source** : automatique (le S/PDIF passe en priorité dès qu'il a du signal, sinon l'ADC), ou **ADC forcé** par un interrupteur sur **GP5**.
+- **Choix de la source** : la dernière source S/PDIF allumée gagne ; un **bouton poussoir sur GP5** fait défiler les sources allumées, ADC compris (voir *Choix de la source*).
+- **GP0 à GP8 restent libres** (sauf le bouton sur GP5) pour des interrupteurs, des LED ou des relais.
 - Carte son USB **UAC1**, 2 voies, **24 bits**, **44,1 / 48 / 88,2 / 96 kHz**, endpoint asynchrone (le module suit l'horloge de la source, sans rééchantillonnage).
 - **Transparence** : les échantillons de la source sont transmis tels quels (une source 16 bits arrive complétée de zéros dans le format 24 bits), sauf ceux de l'ADC quand sa fréquence est divisée par 2.
 - **Sécurité** :
   - si l'hôte enregistre à une autre fréquence que la source, le module envoie du **silence** au débit demandé (jamais de son à la mauvaise vitesse) ;
   - un flux **non-PCM** (Dolby Digital, DTS…) est **coupé**.
 
-Prévu ensuite, petit à petit : choix de la source depuis l'ordinateur (commande USB), LED de source, relais pour choisir entre plusieurs sources analogiques.
+Prévu ensuite, petit à petit : LED de source et relais sur GP0 à GP8 (par exemple pour choisir entre plusieurs sources analogiques), choix de la source depuis l'ordinateur (commande USB).
 
 ## Câblage
 
-### Entrée S/PDIF
+### Entrées S/PDIF
 
 | Récepteur Toslink | Carte RP2350 |
 |---|---|
-| Sortie données | **GP15** |
+| Sortie données, entrée 1 | **GP15** |
+| Sortie données, entrée 2 | **GP14** |
+| Sortie données, entrée 3 | **GP26** |
 | VCC | **3V3** |
 | GND | GND |
 
-Alimente le récepteur en **3,3 V** si possible (DLR1160, PLR135…). S'il ne fonctionne qu'en 5 V (TORX147…), mets un pont diviseur sur la ligne de données (par exemple 1 kΩ en série et 2,2 kΩ vers la masse) : la tolérance 5 V des GPIO n'est garantie que sur les RP2350 récents (stepping A4), et seulement carte alimentée.
+Un récepteur par entrée ; une entrée inutilisée peut rester en l'air (tirage interne vers la masse). Alimente les récepteurs en **3,3 V** si possible (DLR1160, PLR135…). S'il ne fonctionne qu'en 5 V (TORX147…), mets un pont diviseur sur la ligne de données (par exemple 1 kΩ en série et 2,2 kΩ vers la masse) : la tolérance 5 V des GPIO n'est garantie que sur les RP2350 récents (stepping A4), et seulement carte alimentée.
 
 ### Entrée analogique (carte ADC WM8782)
 
 | Carte ADC (connecteur de sortie J2) | Carte RP2350 |
 |---|---|
-| B (BCLK) | **GP2** |
-| LR (LRCLK) | **GP3** |
-| D (données) | **GP4** |
+| B (BCLK) | **GP27** |
+| LR (LRCLK) | **GP28** |
+| D (données) | **GP29** |
 | M (MCLK) | non branché |
 | G | GND |
 
@@ -64,12 +67,18 @@ La logique de la carte ADC est en 3,3 V (DVDD du WM8782) : branchement direct.
 
 **Alimentation de la carte ADC** : son régulateur 78M05 demande au moins ~7 V sur V+. Pour l'alimenter avec le 5 V USB, **relie l'entrée et la sortie du 78M05** (ses deux pattes extérieures ; la languette et la patte du milieu sont la masse) et alimente V+ avec le 5 V de la carte RP2350, idéalement à travers un petit filtre RC (4,7 Ω en série + 470 µF vers la masse) pour garder le bruit de l'USB loin de l'alimentation analogique de l'ADC. Le LM1117-3.3 qui alimente la partie numérique garde assez de marge.
 
-### Interrupteur « ADC forcé »
+### Choix de la source
 
-Un interrupteur entre **GP5** et **GND** (tirage interne vers le haut) :
+Un **bouton poussoir** entre **GP5** et **GND** (tirage interne vers le haut), et ces règles :
 
-- **ouvert** : automatique. Le S/PDIF est choisi dès qu'il est verrouillé depuis 300 ms ; retour à l'ADC après 2 s sans signal S/PDIF (pas de va-et-vient aux changements de piste). Un flux S/PDIF non-PCM reste sélectionné (coupé, LED orange) pour que le problème se voie.
-- **fermé** : l'ADC est utilisé, quoi qu'il arrive sur le S/PDIF.
+- Une entrée S/PDIF est **allumée** quand son signal est là sans interruption depuis 300 ms, et **éteinte** après 2 s sans signal (pas de va-et-vient aux changements de piste ou de fréquence). La plupart des appareils envoient du S/PDIF en continu dès qu'ils sont allumés, même en pause : « allumée » veut dire que la source est en marche, pas que la musique joue.
+- **La dernière source S/PDIF allumée gagne.** Si deux s'allument ensemble, la première dans l'ordre 1, 2, 3 gagne.
+- Si la source choisie s'éteint, le module revient à la dernière source allumée encore en marche, sinon à l'ADC.
+- **Chaque pression** du bouton passe à la source allumée suivante, dans l'ordre S/PDIF 1 → 2 → 3 → ADC → S/PDIF 1…, en sautant les sources éteintes. L'ADC fait toujours partie du cycle (tant que ses horloges sont là) : on peut écouter la platine pendant que la TV est allumée.
+- Un choix fait au bouton tient jusqu'à ce qu'une source s'allume (elle prend la main) ou que la source choisie s'éteigne.
+- Un flux S/PDIF non-PCM reste sélectionné (coupé, LED orange) pour que le problème se voie : appuie sur le bouton pour passer à la suite.
+
+À chaque changement, la LED annonce le numéro de la nouvelle source (voir *LED d'état*).
 
 Quand la source change, l'hôte doit enregistrer à la fréquence de la nouvelle source (par exemple en changeant de profil CamillaDSP) : d'ici là, il reçoit du silence. Avec l'ADC livré à 44,1 kHz et des sources S/PDIF à 44,1 kHz (lecteurs CD), la fréquence ne change jamais.
 
@@ -97,6 +106,8 @@ Couleur de la fréquence de la source (celle qui est livrée à l'hôte : un ADC
 | 96 kHz | violet |
 | autre (non prise en charge) | jaune |
 
+**Changement de source** : à chaque changement, la LED clignote 1, 2 ou 3 fois en blanc pour l'entrée S/PDIF 1, 2 ou 3, et 4 fois pour l'ADC, puis reprend l'affichage normal.
+
 Si le rouge et le vert sont inversés, ta LED attend l'ordre R,V,B : recompile avec `-DJBI_STATUS_LED_RGB_ORDER=ON`.
 
 ## Compiler
@@ -119,11 +130,13 @@ Options de configuration (à ajouter à la commande `cmake -B build …`) :
 
 | Option | Défaut | Rôle |
 |---|---|---|
-| `-DJBI_SPDIF_RX_PIN=<gpio>` | 15 | broche de l'entrée S/PDIF |
-| `-DJBI_I2S_BCLK_PIN=<gpio>` | 2 | BCLK de l'ADC |
-| `-DJBI_I2S_LRCLK_PIN=<gpio>` | 3 | LRCLK de l'ADC |
-| `-DJBI_I2S_DATA_PIN=<gpio>` | 4 | données de l'ADC |
-| `-DJBI_FORCE_ADC_PIN=<gpio>` | 5 | interrupteur « ADC forcé » vers la masse (-1 = aucun) |
+| `-DJBI_SPDIF1_PIN=<gpio>` | 15 | entrée S/PDIF 1 (-1 = aucune) |
+| `-DJBI_SPDIF2_PIN=<gpio>` | 14 | entrée S/PDIF 2 (-1 = aucune) |
+| `-DJBI_SPDIF3_PIN=<gpio>` | 26 | entrée S/PDIF 3 (-1 = aucune) |
+| `-DJBI_I2S_BCLK_PIN=<gpio>` | 27 | BCLK de l'ADC |
+| `-DJBI_I2S_LRCLK_PIN=<gpio>` | 28 | LRCLK de l'ADC |
+| `-DJBI_I2S_DATA_PIN=<gpio>` | 29 | données de l'ADC |
+| `-DJBI_SELECT_BUTTON_PIN=<gpio>` | 5 | bouton poussoir de choix de la source, vers la masse (-1 = aucun) |
 | `-DJBI_STATUS_LED_PIN=<gpio>` | 22 | LED RGB WS2812 d'état (-1 = aucune) |
 | `-DJBI_STATUS_LED_BRIGHTNESS=<1..255>` | 32 | luminosité maximale de la LED |
 | `-DJBI_STATUS_LED_RGB_ORDER=ON` | OFF | LED en ordre R,V,B au lieu de V,R,B |
@@ -165,7 +178,7 @@ Maintiens le bouton **BOOT** en branchant la carte : un lecteur `RP2350` appara�
 
 4. **Vérifier la sécurité** : enregistre à 48000 avec une source à 44,1 kHz. Tu dois obtenir du silence, et la LED alterne vert et rouge.
 
-5. **Entrée analogique** : ferme l'interrupteur de GP5 (ou débranche la source S/PDIF et attends 2 s). La LED passe au vert avec J1 sur 22 (88,2 kHz livré à 44,1 kHz), au violet avec J1 sur 24 (96 kHz). Enregistre ensuite à cette fréquence :
+5. **Entrée analogique** : appuie sur le bouton jusqu'à ce que la LED clignote 4 fois (ou éteins les sources S/PDIF et attends 2 s). La LED passe au vert avec J1 sur 22 (88,2 kHz livré à 44,1 kHz), au violet avec J1 sur 24 (96 kHz). Enregistre ensuite à cette fréquence :
 
    ```bash
    arecord -D hw:JukeBoxInput -f S24_3LE -c 2 -r 44100 -d 10 adc.wav    # J1 sur 22
@@ -174,7 +187,9 @@ Maintiens le bouton **BOOT** en branchant la carte : un lecteur `RP2350` appara�
 
    Pour mesurer le bruit de fond, mets les entrées de l'ADC à la masse, enregistre quelques secondes et regarde le niveau RMS (`sox adc.wav -n stats`).
 
-En cas de souci, compile avec `-DJBI_DEBUG_UART=ON` et branche un adaptateur USB-série sur GP0 (TX) et GND : le module y décrit le verrouillage S/PDIF, les horloges de l'ADC, les changements de source, la fréquence demandée par l'hôte, et toutes les 5 s un résumé (recadrages ADC, débordements, tampon vide).
+6. **Plusieurs entrées S/PDIF** : allume une deuxième source S/PDIF. Environ une demi-seconde plus tard, le module passe dessus et la LED clignote son numéro. Appuie sur le bouton pour revenir à la précédente.
+
+En cas de souci, compile avec `-DJBI_DEBUG_UART=ON` et branche un adaptateur USB-série sur GP0 (TX) et GND : le module y décrit le verrouillage S/PDIF, les horloges de l'ADC, les sources qui s'allument et s'éteignent, les appuis sur le bouton, les changements de source, la fréquence demandée par l'hôte, et toutes les 5 s un résumé (recadrages ADC, débordements, tampon vide).
 
 **Un nom plus parlant dans `lsusb`** : `lsusb` affiche le nom de sa base d'identifiants USB, ici « pid.codes Test PID ». Pour afficher ton propre nom, ajoute une entrée hwdb locale :
 
@@ -191,7 +206,7 @@ sudo systemd-hwdb update
 
 Si la LED reste **rouge faible** en mode ADC, le RP2350 ne voit aucune horloge I2S.
 
-**1. Firmware sonde de broches.** `jbi_pin_probe.uf2` (compilé avec le firmware principal) est un petit firmware de diagnostic : flashe-le, puis lance `cat /dev/ttyACM0` (ou `screen /dev/ttyACM0`). Chaque seconde, il affiche l'activité vue sur GP2 (BCLK), GP3 (LRCLK, fréquence exacte), GP4 (données), GP15 (S/PDIF), GP5 (interrupteur), et GP7 (MCLK, si tu y relies provisoirement la broche M de l'ADC). Sa LED est verte si LRCLK est présent, rouge sinon. Reflashe ensuite le firmware audio.
+**1. Firmware sonde de broches.** `jbi_pin_probe.uf2` (compilé avec le firmware principal) est un petit firmware de diagnostic : flashe-le, puis lance `cat /dev/ttyACM0` (ou `screen /dev/ttyACM0`). Chaque seconde, il affiche l'activité vue sur GP27 (BCLK), GP28 (LRCLK, fréquence exacte), GP29 (données), GP15 / GP14 / GP26 (entrées S/PDIF 1 à 3), GP5 (bouton), et GP7 (MCLK, si tu y relies provisoirement la broche M de l'ADC). Sa LED est verte si LRCLK est présent, rouge sinon. Reflashe ensuite le firmware audio.
 
 **2. Mesures au multimètre sur la carte ADC** (continu, pointe noire sur G) :
 

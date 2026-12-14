@@ -21,7 +21,13 @@ typedef struct {
     bool     src_pcm;         /* false = flux non-audio (Dolby, DTS...) */
     bool     host_recording;  /* l'hôte enregistre (alt 1) */
     uint32_t host_rate;       /* fréquence demandée par l'hôte */
+    uint8_t  flash_count;     /* numéro de la source à afficher (0 = rien) */
+    uint32_t flash_ms;        /* temps écoulé depuis le changement de source */
 } status_t;
+
+/* Après un changement de source : flash_count éclairs blancs, puis une pause. */
+#define FLASH_PERIOD_MS   300u
+#define FLASH_ON_MS       150u
 
 /* Couleur à afficher pour un état donné, à l'instant ms (pour les
  * clignotements). Fonction pure : testable sur PC. */

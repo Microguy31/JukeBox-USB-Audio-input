@@ -18,7 +18,9 @@ extern "C" {
 #endif
 
 #define CFG_TUSB_OS             OPT_OS_PICO
+#ifndef CFG_TUSB_DEBUG                  /* le pico-sdk le fixe en build Debug */
 #define CFG_TUSB_DEBUG          0
+#endif
 
 #define CFG_TUD_ENABLED         1
 #define CFG_TUH_ENABLED         0
