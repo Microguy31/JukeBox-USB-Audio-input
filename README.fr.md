@@ -47,9 +47,18 @@ La logique de la carte ADC est en 3,3 V (DVDD du WM8782) : branchement direct.
 
 **Réglages de la carte ADC** (carte WM8782 à deux quartz, cavaliers J1 / J3 et inverseurs 3 positions S1) :
 
-- **Mode maître** : la carte doit fabriquer ses horloges avec ses quartz, le RP2350 ne fait qu'écouter. Sur cette carte, la broche M/S du WM8782 semble être l'un des quatre inverseurs de S1 (c'est le cas sur des cartes semblables) ; J3 sur **M** garde l'oscillateur de la carte comme source d'horloge.
-- **J1 sur 24** (24,576 MHz → **96 kHz**) ou **sur 22** (22,5792 MHz → **88,2 kHz**). En maître, le WM8782 ne fonctionne qu'à 256 fs (ou 128 fs en mode 192 kHz) : pas de 44,1 / 48 kHz avec ces quartz.
-- **S1** : M/S sur **+** (maître), FSAMPEN sur **+** (mode 96 kHz), IWL et FORMAT **au milieu** (= Z : 24 bits, I2S). Si FSAMPEN reste au milieu, la carte tourne à 192 kHz, que ce firmware refuse (LED jaune). La correspondance inverseur ↔ broche n'est pas documentée : voir *Dépannage* pour la trouver.
+- **Mode maître** : la carte fabrique ses horloges avec ses quartz, le RP2350 ne fait qu'écouter. **J3 sur M** garde l'oscillateur de la carte comme source d'horloge.
+- **J1 sur 24** (24,576 MHz → **96 kHz**) ou **sur 22** (22,5792 MHz → **88,2 kHz**).
+- **S1** : quatre inverseurs à trois positions, numérotés de 1 à 4 sur le boîtier, positions **+** / **0** (milieu) / **−**. Correspondance d'après le tableau du vendeur :
+
+  | S1 | Broche du WM8782 | + | 0 (milieu) | − | Réglage |
+  |---|---|---|---|---|---|
+  | 1 | M/S (20) | maître | – | esclave | **+** |
+  | 2 | FORMAT (9) | justifié à gauche | I2S | justifié à droite | **0** |
+  | 3 | FSAMPEN (8) | 88,2 / 96 kHz | 176,4 / 192 kHz | mode 48 kHz | **+** |
+  | 4 | IWL (7) | 20 bits | 24 bits | 16 bits | **0** |
+
+  En maître, le WM8782 tourne toujours à MCLK / 256, ou MCLK / 128 avec l'inverseur 3 au milieu (fiche technique). Avec les quartz de cette carte, l'inverseur 3 sur **−** ne donne donc pas 44,1 / 48 kHz, contrairement au tableau du vendeur : la carte reste à 88,2 / 96 kHz, avec l'ADC réglé pour 48 kHz, hors de ses spécifications. Au milieu, elle tourne à 176,4 / 192 kHz, que ce firmware refuse (LED jaune) : le 192 kHz 24 bits stéréo ne tient pas dans un flux USB Audio Class 1 en pleine vitesse (full speed).
 - Niveau d'entrée : le réseau d'entrée de la carte (10 kΩ / 4,7 kΩ autour de l'ampli op interne du WM8782) donne une **pleine échelle d'environ 2 Vrms** : les sources de niveau ligne se branchent directement.
 
 **Alimentation de la carte ADC** : son régulateur 78M05 demande au moins ~7 V sur V+. Pour l'alimenter avec le 5 V USB, **relie l'entrée et la sortie du 78M05** (ses deux pattes extérieures ; la languette et la patte du milieu sont la masse) et alimente V+ avec le 5 V de la carte RP2350, idéalement à travers un petit filtre RC (4,7 Ω en série + 470 µF vers la masse) pour garder le bruit de l'USB loin de l'alimentation analogique de l'ADC. Le LM1117-3.3 qui alimente la partie numérique garde assez de marge.
@@ -185,9 +194,9 @@ Si la LED reste **rouge faible** en mode ADC, le RP2350 ne voit aucune horloge I
 | Languette du LM1117 (3,3 V numérique) | 3,2 à 3,3 V | problème d'alimentation : vérifier le pont du 78M05 |
 | Sortie du 78M05 (patte extérieure non reliée à V+) | environ V+ (4,4 à 5 V) | 78M05 non ponté : il lui faut ~7 V en entrée |
 | Broche M de J2 (MCLK) | environ 1,6 V (une horloge vaut en moyenne la moitié de 3,3 V) | oscillateur arrêté : vérifier J1 et l'alimentation |
-| Broches B et LR de J2 | environ 1,6 V | WM8782 pas en maître : vérifier S1 |
+| Broches B et LR de J2 | environ 1,6 V | WM8782 pas en maître : inverseur 1 de S1 sur +, et la broche 20 du WM8782 doit être à 3,3 V |
 
-**3. Identifier les inverseurs de S1** : carte alimentée, mesure les broches du WM8782 en bougeant chaque inverseur. Texte de la puce à l'endroit, la broche 1 est au point (en bas à gauche), les broches 1 à 10 vont de gauche à droite en bas, les broches 11 à 20 de droite à gauche en haut. M/S est la broche 20 (en haut à gauche, 3,3 V pour le mode maître), FSAMPEN la broche 8 (3,3 V pour 96 kHz), IWL la broche 7 et FORMAT la broche 9 (inverseur au milieu).
+**3. Vérifier S1 sur les broches du WM8782** : texte de la puce à l'endroit, la broche 1 est au point (en bas à gauche), les broches 1 à 10 vont de gauche à droite en bas, les broches 11 à 20 de droite à gauche en haut. Avec les réglages ci-dessus : broches 20 (M/S) et 8 (FSAMPEN) à 3,3 V, broches 7 (IWL) et 9 (FORMAT) ni à 0 V ni à 3,3 V (inverseur au milieu : broche en l'air). Un inverseur qui ne change pas sa broche est sans doute mal soudé : c'est arrivé sur la carte de l'auteur.
 
 ## Identité USB
 
