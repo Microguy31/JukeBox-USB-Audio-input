@@ -33,8 +33,8 @@ void spdif_input_init(uint8_t data_pin) {
     spdif_rx_config_t cfg = {
         .data_pin     = data_pin,
         .pio_sm       = 0,
-        .dma_channel0 = 0,
-        .dma_channel1 = 1,
+        .dma_channel0 = JBI_SPDIF_DMA_CH0,
+        .dma_channel1 = JBI_SPDIF_DMA_CH1,
         .alarm_pool   = alarm_pool_get_default(),
         .flags        = SPDIF_RX_FLAGS_ALL,
     };

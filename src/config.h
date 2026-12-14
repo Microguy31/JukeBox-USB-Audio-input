@@ -41,6 +41,15 @@
 #define JBI_STATUS_LED_RGB_ORDER   0    /* 1 si la LED attend R,V,B au lieu de V,R,B */
 #endif
 
+/* ---- Canaux DMA ---------------------------------------------------------- */
+/* Canaux de pico_spdif_rx. Attention : la bibliothèque ne les réserve que
+ * pendant qu'elle s'en sert et, sans signal S/PDIF, les arrête et les libère
+ * toutes les 100 ms, même si un autre code les a réservés entre-temps.
+ * Aucun autre code ne doit donc les prendre, même s'ils paraissent libres
+ * (voir i2s_input.c). */
+#define JBI_SPDIF_DMA_CH0       0
+#define JBI_SPDIF_DMA_CH1       1
+
 /* ---- Identité USB -------------------------------------------------------- */
 /* 1209:0001 = identifiant de TEST de pid.codes : libre pour un usage privé /
  * de mise au point, à remplacer par un PID attribué avant toute diffusion. */

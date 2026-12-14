@@ -14,7 +14,7 @@
  * absentes) la remet à 0 immédiatement.
  *
  * Ressources : PIO2 (le PIO0 est au S/PDIF, le PIO1 à la LED) et un canal
- * DMA réservé dynamiquement, donc après spdif_input_init().
+ * DMA pris en dehors de ceux du S/PDIF (voir claim_dma_channel()).
  */
 #include <string.h>
 
@@ -74,6 +74,26 @@ static uint load_program(uint8_t bclk_pin, uint8_t lrclk_pin) {
     return pio_add_program(I2S_PIO, &prog);
 }
 
+/* Réserve le canal DMA de l'I2S.
+ *
+ * Piège : pico_spdif_rx ne réserve son second canal qu'une fois un signal
+ * trouvé et, tant qu'il n'y en a pas, arrête et libère ses deux canaux toutes
+ * les 100 ms, même si un autre code les a réservés entre-temps. Avec
+ * dma_claim_unused_channel(), l'I2S héritait du canal 1... que le S/PDIF
+ * coupait 400 µs plus tard : l'ADC ne recevait plus rien (LED rouge) dès
+ * qu'aucun signal S/PDIF n'était branché. On ne prend donc jamais ces deux
+ * canaux, et on part du dernier. */
+static int claim_dma_channel(void) {
+    for (int ch = (int)NUM_DMA_CHANNELS - 1; ch >= 0; ch--) {
+        if (ch == JBI_SPDIF_DMA_CH0 || ch == JBI_SPDIF_DMA_CH1) continue;
+        if (!dma_channel_is_claimed((uint)ch)) {
+            dma_channel_claim((uint)ch);
+            return ch;
+        }
+    }
+    panic("i2s : aucun canal DMA libre");
+}
+
 static inline uint32_t dma_write_index(void) {
     return ((dma_hw->ch[dma_ch].write_addr - (uint32_t)(uintptr_t)ring) / 4u) & RING_MASK;
 }
@@ -100,7 +120,7 @@ void i2s_input_init(uint8_t bclk_pin, uint8_t lrclk_pin, uint8_t data_pin) {
     pio_interrupt_clear(I2S_PIO, SLIP_IRQ);
 
     /* DMA sans fin : FIFO RX du PIO -> anneau. */
-    dma_ch = dma_claim_unused_channel(true);
+    dma_ch = claim_dma_channel();
     dma_channel_config dc = dma_channel_get_default_config((uint)dma_ch);
     channel_config_set_transfer_data_size(&dc, DMA_SIZE_32);
     channel_config_set_read_increment(&dc, false);
@@ -113,8 +133,8 @@ void i2s_input_init(uint8_t bclk_pin, uint8_t lrclk_pin, uint8_t data_pin) {
     rd = 0;
     window_start_us = time_us_32();
     pio_sm_set_enabled(I2S_PIO, sm, true);
-    JBI_LOG("[i2s] reception sur BCLK GP%u, LRCLK GP%u, DATA GP%u\n",
-            bclk_pin, lrclk_pin, data_pin);
+    JBI_LOG("[i2s] reception sur BCLK GP%u, LRCLK GP%u, DATA GP%u (DMA %d)\n",
+            bclk_pin, lrclk_pin, data_pin, dma_ch);
 }
 
 /* Fin de fenêtre de mesure : met à jour la fréquence annoncée. */

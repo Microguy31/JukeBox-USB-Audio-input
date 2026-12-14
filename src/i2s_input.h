@@ -8,8 +8,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* Démarre la réception (PIO2 + un canal DMA). À appeler APRÈS
- * spdif_input_init(), qui réserve les canaux DMA 0 et 1. */
+/* Démarre la réception (PIO2 + un canal DMA, jamais un de ceux du S/PDIF). */
 void i2s_input_init(uint8_t bclk_pin, uint8_t lrclk_pin, uint8_t data_pin);
 
 /* À appeler en boucle : vide le tampon de réception, mesure la fréquence,

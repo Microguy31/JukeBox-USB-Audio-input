@@ -60,8 +60,8 @@ int main(void) {
 
     tud_init(0);                        /* port USB 0 en mode périphérique */
 
-    /* Ordre imposé : le S/PDIF réserve les canaux DMA 0 et 1, l'I2S prend
-     * ensuite un canal libre. */
+    /* Le S/PDIF utilise les canaux DMA JBI_SPDIF_DMA_CH0/1 ; l'I2S en prend
+     * un autre, jamais ceux-là (voir config.h). */
     spdif_input_init(JBI_SPDIF_RX_PIN);
     i2s_input_init(JBI_I2S_BCLK_PIN, JBI_I2S_LRCLK_PIN, JBI_I2S_DATA_PIN);
     source_select_init(JBI_FORCE_ADC_PIN);

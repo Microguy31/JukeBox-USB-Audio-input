@@ -8,7 +8,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* Démarre le récepteur sur la broche donnée (PIO0, DMA 0 et 1). */
+/* Démarre le récepteur sur la broche donnée (PIO0, canaux DMA JBI_SPDIF_DMA_CH0/1). */
 void spdif_input_init(uint8_t data_pin);
 
 /* À appeler en boucle : suit l'état du signal et vide le tampon de réception,
