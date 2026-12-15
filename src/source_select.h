@@ -66,7 +66,9 @@ typedef struct {
     bool switched_on[JBI_NUM_SPDIF];    /* ... qui viennent de s'allumer */
     bool analog_exists[JBI_NUM_ANALOG]; /* voies analogiques câblées */
     bool adc_present;                   /* horloges de l'ADC présentes */
-    bool up, down, toggle;              /* événements des boutons */
+    bool up, down, toggle;              /* événements des boutons (ou de l'ordinateur) */
+    jbi_source_t select;                /* choix direct (ordinateur), SRC_NONE = aucun */
+    int8_t       set_mode;              /* mode imposé (ordinateur), -1 = aucun */
 } source_inputs_t;
 
 /* Décision pure (testable sur PC) : renvoie la source choisie. */
@@ -79,6 +81,14 @@ void source_select_init(void);
  * décide de la source, place le décodeur S/PDIF et les relais, et informe
  * la carte son USB. Renvoie la source à transmettre. */
 jbi_source_t source_select_task(void);
+
+/* Demandes de l'ordinateur (port série USB), prises en compte au prochain
+ * passage de source_select_task(), avec les mêmes règles que les boutons. */
+void source_request_select(jbi_source_t s);
+void source_request_step(int dir);              /* +1 suivante, -1 précédente */
+void source_request_mode(jbi_mode_t mode);
+bool source_exists(jbi_source_t s);             /* entrée câblée */
+bool source_can_select(jbi_source_t s);         /* choisissable maintenant (mode, présence) */
 
 jbi_source_t source_selected(void);
 jbi_mode_t   source_mode(void);

@@ -30,8 +30,22 @@ bool level_meter_tick(level_meter_t *m, uint32_t now_ms) {
 
 static level_meter_t meter;
 static bool          quiet;
+static uint32_t      vu_l, vu_r;    /* crêtes par voie pour le vumètre */
 
-void level_feed(uint32_t peak)   { level_meter_feed(&meter, peak); }
+void level_feed_lr(uint32_t peak_l, uint32_t peak_r) {
+    level_meter_feed(&meter, peak_l > peak_r ? peak_l : peak_r);
+    if (peak_l > vu_l) vu_l = peak_l;
+    if (peak_r > vu_r) vu_r = peak_r;
+}
+
+void level_feed(uint32_t peak) { level_feed_lr(peak, peak); }
+
+void level_take(uint32_t *peak_l, uint32_t *peak_r) {
+    *peak_l = vu_l;
+    *peak_r = vu_r;
+    vu_l = vu_r = 0;
+}
+
 void level_reset(uint32_t now_ms) { level_meter_reset(&meter, now_ms); quiet = false; }
 bool level_tick(uint32_t now_ms) { quiet = level_meter_tick(&meter, now_ms); return quiet; }
 bool level_quiet(void)           { return quiet; }

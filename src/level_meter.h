@@ -27,7 +27,10 @@ void level_meter_feed(level_meter_t *m, uint32_t peak);    /* crête d'un bloc, 
 bool level_meter_tick(level_meter_t *m, uint32_t now_ms);  /* true = son faible */
 
 /* Instance du module : la source écoutée y verse ses crêtes. */
-void level_feed(uint32_t peak);
+void level_feed_lr(uint32_t peak_l, uint32_t peak_r);   /* crêtes d'un bloc, par voie */
+void level_feed(uint32_t peak);                         /* même crête sur les deux voies */
+/* Crêtes par voie depuis l'appel précédent (vumètre), puis remise à zéro. */
+void level_take(uint32_t *peak_l, uint32_t *peak_r);
 void level_reset(uint32_t now_ms);
 bool level_tick(uint32_t now_ms);
 bool level_quiet(void);

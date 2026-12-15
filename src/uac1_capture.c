@@ -350,7 +350,8 @@ static uint16_t drv_open(uint8_t rhport, tusb_desc_interface_t const *itf_desc, 
         cap.as_itf = as->bInterfaceNumber;
         drv_len += tu_desc_len(p);
         p       += tu_desc_len(p);
-        while (p < end && tu_desc_type(p) != TUSB_DESC_INTERFACE) {
+        while (p < end && tu_desc_type(p) != TUSB_DESC_INTERFACE &&
+               tu_desc_type(p) != TUSB_DESC_INTERFACE_ASSOCIATION) {   /* IAD du CDC */
             if (tu_desc_type(p) == TUSB_DESC_ENDPOINT) {
                 tusb_desc_endpoint_t const *ep = (tusb_desc_endpoint_t const *)p;
                 if (ep->bmAttributes.xfer == TUSB_XFER_ISOCHRONOUS &&

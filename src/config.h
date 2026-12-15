@@ -116,12 +116,17 @@
  * de mise au point, à remplacer par un PID attribué avant toute diffusion. */
 #define JBI_USB_VID             0x1209
 #define JBI_USB_PID             0x0001
-#define JBI_USB_BCD_DEVICE      0x0040  /* version 0.4 du firmware */
+#define JBI_USB_BCD_DEVICE      0x0050  /* version 0.5 du firmware */
 
 #define JBI_USB_MANUFACTURER    "Microguy31"
 /* Un seul mot, 15 caractères max : Linux en fait l'identifiant de la carte
  * ALSA, d'où un nom stable « hw:JukeBoxInput » quel que soit l'ordre des cartes. */
 #define JBI_USB_PRODUCT         "JukeBoxInput"
+#define JBI_USB_CDC_NAME        "JukeBoxInput control"  /* port série de commande */
+
+#ifndef JBI_FW_VERSION
+#define JBI_FW_VERSION          "dev"   /* fourni par CMake */
+#endif
 
 /* ---- Format audio -------------------------------------------------------- */
 #define JBI_AUDIO_CHANNELS      2
@@ -129,11 +134,9 @@
 #define JBI_AUDIO_BITS          24
 
 /* ---- Debug --------------------------------------------------------------- */
-#ifdef JBI_DEBUG
-#include <stdio.h>
-#define JBI_LOG(...)            printf(__VA_ARGS__)
-#else
-#define JBI_LOG(...)            do { } while (0)
-#endif
+/* Messages de debug : envoyés sur le port série USB de commande (événements
+ * « log », voir host_link.c) et, si JBI_DEBUG_UART est actif, sur l'UART. */
+void jbi_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+#define JBI_LOG(...)            jbi_log(__VA_ARGS__)
 
 #endif /* JBI_CONFIG_H */
