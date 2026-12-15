@@ -1,0 +1,43 @@
+# Configuration de jbi_service.py — à copier dans /etc/jbi/jbi.yml puis à adapter.
+# Configuration for jbi_service.py — copy to /etc/jbi/jbi.yml and adapt.
+
+# Port série de commande du module. « auto » : /dev/jukeboxinput (règle udev),
+# sinon /dev/serial/by-id/usb-Microguy31_JukeBoxInput_*-if02.
+serial: auto
+
+# API locale, pour la page web (jbi.php) : laisser 127.0.0.1.
+http:
+  host: 127.0.0.1
+  port: 8099
+
+camilladsp:
+  url: ws://127.0.0.1:1234                 # CamillaDSP lancé avec « -p 1234 »
+  active_config: /var/lib/jbi/active.yml   # écrit par le service, lu par CamillaDSP
+
+# MPD comme source de plus (« mpd: null » pour s'en passer).
+mpd:
+  host: localhost
+  port: 6600
+  password: null
+
+# Profil CamillaDSP des entrées du module qui n'ont pas le leur.
+# Le service le recopie dans active_config en y mettant la fréquence de capture
+# annoncée par le module (devices.capture_samplerate). Chemins relatifs :
+# par rapport à ce fichier.
+default_profile: /etc/camilladsp/entree.yml
+
+# Sources proposées dans la page, dans cet ordre (une entrée absente d'ici
+# n'est pas proposée) : mpd, spdif1, spdif2, spdif3, analog1 … analog4.
+# « profile » : profil CamillaDSP propre à cette source.
+sources:
+  mpd:
+    label: Musique
+    profile: /etc/camilladsp/mpd.yml       # la configuration actuelle de MPD
+  spdif1:
+    label: Lecteur CD
+  spdif2:
+    label: Vidéoprojecteur
+  analog1:
+    label: Platine
+  analog2:
+    label: Bluetooth

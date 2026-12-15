@@ -8,7 +8,7 @@ Usage typique : une **entrée pour [CamillaDSP](https://github.com/HEnquist/cami
 
 Firmware épuré, construit à partir de briques de [DSPi](https://github.com/WeebLabs/DSPi) (pilote de capture USB, récepteur I2S) et de [pico_spdif_rx](https://github.com/elehobica/pico_spdif_rx) (récepteur S/PDIF).
 
-## État : v4 — 3 entrées S/PDIF, 4 entrées analogiques, façade
+## État : v5 — 3 entrées S/PDIF, 4 entrées analogiques, façade, commande depuis l'ordinateur
 
 - 3 entrées S/PDIF (Toslink) sur **GP15, GP14 et GP26**. Un seul décodeur suit l'entrée choisie (une bascule prend environ une demi-seconde) ; les autres entrées sont seulement surveillées.
 - 1 **entrée I2S** pour une carte ADC maître de ses horloges (réglages de la carte WM8782 ci-dessous) sur **GP27 / GP28 / GP29** ; sa fréquence est détectée automatiquement.
@@ -17,15 +17,16 @@ Firmware épuré, construit à partir de briques de [DSPi](https://github.com/We
 - **Choix de la source** : mode automatique (la dernière source S/PDIF allumée gagne) ou manuel ; **boutons Haut / Bas** sur GP7 / GP8, les deux ensemble pour passer de l'un à l'autre (voir *Choix de la source*).
 - **LED de façade** : une par entrée S/PDIF (GP6, GP5, GP4) et une par entrée analogique (sur la broche de son relais). Une seule LED est allumée : celle de la source choisie.
 - **Alerte son faible** : quand la source choisie a un signal mais reste sous −60 dBFS pendant 10 s (un blanc entre deux morceaux ne suffit pas), la LED RGB fait un éclair blanc bref toutes les 2 s.
+- **Commande depuis l'ordinateur** : le module est aussi un port série USB. L'ordinateur y lit l'état (source choisie, fréquence, entrées qui ont un signal, son faible…) et les niveaux, choisit la source et le mode, reçoit les messages de debug, et peut faire redémarrer le module pour le flasher (voir *Port de commande*). Un service pour l'ordinateur (`host/`) charge le profil CamillaDSP qui va avec chaque source, traite MPD comme une source de plus, et fournit un sélecteur de source pour une page web.
 - Carte son USB **UAC1**, 2 voies, **24 bits**, **44,1 / 48 / 88,2 / 96 kHz**, endpoint asynchrone (le module suit l'horloge de la source, sans rééchantillonnage).
 - **Transparence** : les échantillons de la source sont transmis tels quels (une source 16 bits arrive complétée de zéros dans le format 24 bits), sauf ceux de l'ADC quand sa fréquence est divisée par 2.
 - **Sécurité** :
   - si l'hôte enregistre à une autre fréquence que la source, le module envoie du **silence** au débit demandé (jamais de son à la mauvaise vitesse) ;
   - un flux **non-PCM** (Dolby Digital, DTS…) est **coupé**.
 
-**Essayé sur la carte** : capture S/PDIF, entrée analogique et alerte son faible. **Pas encore essayé** : LED de façade, relais, et plusieurs entrées S/PDIF en même temps.
+**Essayé sur la carte** : capture S/PDIF, entrée analogique et alerte son faible. **Pas encore essayé** : LED de façade, relais, plusieurs entrées S/PDIF en même temps, et le port de commande avec son service (v5, essayés sur PC avec du matériel simulé seulement).
 
-Prévu ensuite : choix de la source et état depuis l'ordinateur (commande USB).
+Prévu ensuite : l'identifiant USB dédié (1209:2A0D) quand pid.codes l'aura accordé.
 
 ## Câblage
 
@@ -131,6 +132,50 @@ Couleur de la fréquence de la source (celle qui est livrée à l'hôte : un ADC
 
 Si le rouge et le vert sont inversés, ta LED attend l'ordre R,V,B : recompile avec `-DJBI_STATUS_LED_RGB_ORDER=ON`.
 
+## Port de commande
+
+Le module est aussi un **port série USB** (CDC ACM, sans pilote) : `/dev/ttyACM0` sous Linux, ou le nom stable `/dev/serial/by-id/usb-Microguy31_JukeBoxInput_<numéro de série>-if02`. La vitesse n'a pas d'importance.
+
+Les **commandes** sont des lignes de texte ; les **réponses et événements** des lignes JSON, chacune avec un champ `event`. Le module ne parle que quand le port est ouvert (DTR levé, comme le font les programmes de terminal) : à l'ouverture il envoie `info` puis `status`, puis une ligne `status` à chaque changement (au plus toutes les 100 ms).
+
+| Commande | Effet |
+|---|---|
+| `status` | état du moment (ci-dessous) |
+| `info` | version du firmware, identifiant USB, numéro de série, format audio, fréquences, entrées câblées |
+| `stats` | temps de fonctionnement, débordements, tampon vide, recadrages de l'ADC, messages perdus |
+| `select <entrée>` | choisit `spdif1` … `spdif3`, `analog1` … `analog4` (ou `1` … `7`) ; refusé si l'entrée n'est pas câblée, ou sans signal en mode auto |
+| `next` / `prev` | comme les boutons Haut / Bas |
+| `mode auto` / `mode manual` | change de mode |
+| `levels on` / `levels off` | niveaux crête cinq fois par seconde (événements `levels`, en dBFS, gauche et droite) |
+| `log on` / `log off` | messages de debug (événements `log`) ; actifs par défaut |
+| `bootsel` | redémarre en lecteur USB, pour flasher (plus besoin du bouton BOOT) |
+| `help` | liste des commandes |
+
+Réponses : `{"event":"ok","cmd":"select"}`, ou `{"event":"error","msg":"input off (auto mode)","detail":"spdif2"}`. Une ligne `status` :
+
+```json
+{"event":"status","mode":"auto","source":"spdif1","rate":44100,"source_rate":44100,"pcm":true,"quiet":false,"present":["spdif1","analog1","analog2"],"host":{"recording":true,"rate":44100},"live":true,"presses":0}
+```
+
+| Champ | Sens |
+|---|---|
+| `mode` | `auto` ou `manual` |
+| `source` | entrée choisie |
+| `rate` | fréquence à laquelle l'ordinateur doit enregistrer (0 : pas de signal) |
+| `source_rate` | fréquence reçue (88200 quand l'ADC est livré à 44100) |
+| `pcm` | `false` : flux non PCM (coupé) |
+| `quiet` | son très faible depuis 10 s |
+| `present` | entrées choisissables en mode auto : entrées S/PDIF qui ont un signal, entrées analogiques quand l'ADC a ses horloges |
+| `host` | l'ordinateur enregistre-t-il, et à quelle fréquence |
+| `live` | le son arrive à l'ordinateur |
+| `presses` | compteur des appuis sur les boutons de façade : l'ordinateur voit que quelqu'un s'en est servi |
+
+Autres événements : `{"event":"levels","peak_db":[-6.0,-120.0]}`, `{"event":"log","msg":"[source] S/PDIF 2 allume"}`.
+
+Pour essayer : `python3 -m serial.tools.miniterm -e /dev/ttyACM0` (paquet `python3-serial`, Ctrl+] pour quitter), puis tape `help`.
+
+**Service pour l'ordinateur** : le dossier [`host/`](host/README.fr.md) contient un service Python (systemd) qui charge dans CamillaDSP le profil de la source choisie, à la fréquence annoncée, traite MPD comme une source de plus (lancer la lecture revient sur MPD ; une source S/PDIF qui s'allume, les boutons du module ou la page web prennent la main et mettent MPD en pause), et fournit un sélecteur de source pour une page web.
+
 ## Compiler
 
 Prérequis : `cmake`, `ninja` (ou `make`), `python3`, `gcc-arm-none-eabi`, et le [pico-sdk](https://github.com/raspberrypi/pico-sdk) avec son sous-module TinyUSB. Testé avec les SDK **2.2.0** et **2.3.1**.
@@ -165,7 +210,7 @@ Options de configuration (à ajouter à la commande `cmake -B build …`) :
 | `-DJBI_STATUS_LED_PIN=<gpio>` | 22 | LED RGB WS2812 d'état (-1 = aucune) |
 | `-DJBI_STATUS_LED_BRIGHTNESS=<1..255>` | 32 | luminosité maximale de la LED |
 | `-DJBI_STATUS_LED_RGB_ORDER=ON` | OFF | LED en ordre R,V,B au lieu de V,R,B |
-| `-DJBI_DEBUG_UART=ON` | OFF | messages de debug sur l'UART0 (GP0 = TX, 115200 bauds ; l'entrée analogique 4 est alors désactivée) |
+| `-DJBI_DEBUG_UART=ON` | OFF | messages de debug aussi sur l'UART0 (GP0 = TX, 115200 bauds ; l'entrée analogique 4 est alors désactivée) ; ils passent toujours par le port de commande |
 | `-DJBI_ADC_88K2_TO_44K1=OFF` | ON | ON : un ADC à 88,2 kHz est livré à 44,1 kHz (filtre de division par 2) |
 | `-DJBI_ADC_96K_TO_48K=ON` | OFF | ON : un ADC à 96 kHz est livré à 48 kHz (filtre de division par 2) |
 
@@ -174,6 +219,8 @@ Les coefficients du filtre de division par 2 (`src/halfband_coefs.h`) sont gén�
 ## Flasher
 
 Maintiens le bouton **BOOT** en branchant la carte : un lecteur `RP2350` apparaît. Copies-y le fichier `.uf2` ; la carte redémarre toute seule.
+
+Depuis la v5, la commande `bootsel` du port de commande fait la même chose sans le bouton (voir *Port de commande*).
 
 ## Tester sous Linux
 
@@ -216,7 +263,9 @@ Maintiens le bouton **BOOT** en branchant la carte : un lecteur `RP2350` appara�
 
 7. **Mode manuel et son faible** : appuie sur Haut et Bas ensemble (3 éclairs blancs courts) : plus rien ne change tout seul, et Haut / Bas parcourent les sept entrées. Mets la source en pause : au bout de 10 s, la LED RGB fait un éclair blanc bref toutes les 2 s. Appuie à nouveau sur Haut et Bas ensemble pour revenir en auto (1 éclair long).
 
-En cas de souci, compile avec `-DJBI_DEBUG_UART=ON` et branche un adaptateur USB-série sur GP0 (TX) et GND : le module y décrit le verrouillage S/PDIF, les horloges de l'ADC, les sources qui s'allument et s'éteignent, les changements de mode et de source, la fréquence demandée par l'hôte, et toutes les 5 s un résumé (recadrages ADC, débordements, tampon vide).
+8. **Port de commande** : `python3 -m serial.tools.miniterm -e /dev/ttyACM0`, puis tape `status`, `select analog1`, `levels on`… Le module répond par des lignes JSON. Appuie sur un bouton : une ligne `status` arrive aussitôt.
+
+En cas de souci, ouvre le port de commande : le module y décrit (événements `log`) le verrouillage S/PDIF, les horloges de l'ADC, les sources qui s'allument et s'éteignent, les changements de mode et de source, et la fréquence demandée par l'hôte ; `stats` donne les compteurs (recadrages ADC, débordements, tampon vide). Avec `-DJBI_DEBUG_UART=ON`, les mêmes messages, plus un résumé toutes les 5 s, partent aussi sur l'UART0 (GP0 = TX, 115200 bauds), pour les soucis d'avant le démarrage de l'USB.
 
 **Un nom plus parlant dans `lsusb`** : `lsusb` affiche le nom de sa base d'identifiants USB, ici « pid.codes Test PID ». Pour afficher ton propre nom, ajoute une entrée hwdb locale :
 
@@ -252,10 +301,13 @@ Si la LED reste **rouge faible** en mode ADC, le RP2350 ne voit aucune horloge I
 
 Le numéro de série USB est l'identifiant unique de la flash : il diffère d'une carte à l'autre (pratique pour des règles udev). Le nom de produit `JukeBoxInput` donne à Linux un nom de carte ALSA stable, `hw:JukeBoxInput`.
 
+Depuis la v5, le module est un périphérique composite : la carte son (interfaces 0 et 1) et le port de commande (interfaces 2 et 3, `JukeBoxInput control`). Si ModemManager est installé, pose `host/70-jukeboxinput.rules` pour qu'il laisse le port tranquille.
+
 ## Historique des versions
 
 | Version | Firmware | Nouveautés |
 |---|---|---|
+| v5 | 0.5.0 | port de commande USB (série, JSON) : état, choix de la source et du mode, niveaux, messages de debug par l'USB, redémarrage pour flasher ; service pour l'ordinateur (profil CamillaDSP par source, MPD comme source, sélecteur pour page web) |
 | v4 | 0.4.0 | 3 entrées S/PDIF, 4 entrées analogiques à relais, boutons Haut / Bas, modes auto / manuel, LED de façade, alerte son faible ; ADC déplacé sur GP27-29 |
 | v3 | 0.3.0 | ADC à 88,2 kHz livré à 44,1 kHz (filtre de division par 2) |
 | v2 | 0.2.0 | entrée analogique (ADC I2S WM8782), interrupteur « ADC forcé » |

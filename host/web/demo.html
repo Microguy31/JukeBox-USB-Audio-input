@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sélecteur de source — démo</title>
+<style>
+    body { background: #121212; color: #eee; font-family: sans-serif; margin: 0; padding: 24px 12px; }
+    h1 { font-size: 18px; font-weight: normal; color: #aaa; text-align: center; margin: 0 0 18px; }
+    #demo { margin: 0 auto 32px; max-width: 720px; }
+    .sim { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 720px; margin: 0 auto; }
+    .sim button { background: none; border: 1px solid #333; color: #777; border-radius: 14px; padding: 4px 10px; cursor: pointer; }
+    p { color: #666; font-size: 13px; text-align: center; max-width: 720px; margin: 18px auto; }
+</style>
+</head>
+<body>
+<h1>Sélecteur de source — démo, sans le service</h1>
+<div id="demo"></div>
+
+<div class="sim">
+    <button data-sim="cd">Lecteur CD : allumer / éteindre</button>
+    <button data-sim="tv">Vidéoprojecteur : allumer / éteindre</button>
+    <button data-sim="play">MPD : lecture</button>
+    <button data-sim="quiet">Son très faible</button>
+    <button data-sim="unplug">Module : débrancher / rebrancher</button>
+</div>
+<p>Cette page imite le service (jbi.php) pour montrer le sélecteur. Sur la box,
+il suffit de poser jbi.php et jbi_sources.js à côté de la page, et d'y ajouter
+&lt;div id="jbi-sources"&gt;&lt;/div&gt; puis le script.</p>
+
+<script>
+// ---- Faux service : mêmes réponses que jbi.php ----
+const sim = {
+    mode: 'auto', module: 'analog1', active: 'analog1', mpd: 'stop', connected: true, quiet: false,
+    on: { spdif1: false, spdif2: false, analog1: true, analog2: true },
+    rate: { spdif1: 44100, spdif2: 48000, analog1: 44100, analog2: 44100 },
+};
+const labels = [['mpd', 'Musique'], ['spdif1', 'Lecteur CD'], ['spdif2', 'Vidéoprojecteur'],
+                ['analog1', 'Platine'], ['analog2', 'Bluetooth']];
+
+function snapshot() {
+    const inputOk = id => sim.mode === 'manual' || sim.on[id];
+    const fmt = sim.on[sim.module] || sim.module.startsWith('analog')
+        ? { rate: sim.rate[sim.module], source_rate: sim.module.startsWith('analog') ? 88200 : sim.rate[sim.module],
+            pcm: true, quiet: sim.quiet, live: true }
+        : { rate: 0, source_rate: 0, pcm: true, quiet: false, live: false };
+    return {
+        ok: true, active: sim.active, mode: sim.connected ? sim.mode : null, mpd: sim.mpd,
+        sources: labels.map(([id, label]) => ({ id, label, available: id === 'mpd' || inputOk(id), on: !!sim.on[id] })),
+        format: sim.connected ? fmt : null,
+        module: { connected: sim.connected, source: sim.module, firmware: '0.5.0' },
+        camilladsp: { profile: '/etc/camilladsp/entree.yml', capture_rate: fmt.rate || null, error: null },
+    };
+}
+
+function fakeFetch(url) {
+    const q = new URLSearchParams(url.split('?')[1] || '');
+    let body = null;
+    if (q.has('select')) {
+        const id = q.get('select');
+        if (id === 'mpd') sim.active = 'mpd';
+        else if (!sim.connected) body = { ok: false, error: 'module non connecté' };
+        else if (sim.mode === 'auto' && !sim.on[id]) body = { ok: false, error: 'pas de signal sur cette entrée (mode auto)' };
+        else { sim.module = id; setTimeout(() => { sim.active = id; sim.mpd = sim.mpd === 'play' ? 'pause' : sim.mpd; }, 250); }
+    } else if (q.has('mode')) {
+        sim.mode = q.get('mode');
+    }
+    body = body || snapshot();
+    return new Promise(res => setTimeout(() => res({ json: () => Promise.resolve(body) }), 60));
+}
+
+document.querySelector('.sim').addEventListener('click', ev => {
+    const what = ev.target.dataset.sim;
+    if (what === 'cd' || what === 'tv') {
+        const id = what === 'cd' ? 'spdif1' : 'spdif2';
+        sim.on[id] = !sim.on[id];
+        if (sim.on[id] && sim.mode === 'auto') {            // la dernière source S/PDIF allumée gagne
+            sim.module = id;
+            sim.active = id;
+            if (sim.mpd === 'play') sim.mpd = 'pause';
+        } else if (!sim.on[id] && sim.module === id && sim.mode === 'auto') {
+            sim.module = 'analog1';                         // repli
+            if (sim.active === id) sim.active = 'analog1';
+        }
+    } else if (what === 'play') {
+        sim.mpd = 'play';
+        sim.active = 'mpd';
+    } else if (what === 'quiet') {
+        sim.quiet = !sim.quiet;
+    } else if (what === 'unplug') {
+        sim.connected = !sim.connected;
+    }
+    widget.refresh();
+});
+</script>
+<script src="jbi_sources.js"></script>
+<script>
+    // Dans la vraie page, le script se branche tout seul sur #jbi-sources et
+    // parle à jbi.php ; ici on le branche à la main sur le faux service.
+    const widget = JbiSources.mount(document.getElementById('demo'), { fetch: fakeFetch });
+</script>
+</body>
+</html>

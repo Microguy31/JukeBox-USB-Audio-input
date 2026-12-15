@@ -1,0 +1,6 @@
+# Entrée audio USB RP2350 (JukeBoxInput) — /etc/udev/rules.d/70-jukeboxinput.rules
+# - ModemManager laisse le port série tranquille (sinon il y envoie des commandes AT) ;
+# - le port de commande est aussi joignable par /dev/jukeboxinput.
+# 1209:0001 = PID de test pid.codes, 1209:2a0d = PID demandé pour le module.
+ACTION!="remove", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="0001|2a0d", ATTRS{product}=="JukeBoxInput", ENV{ID_MM_DEVICE_IGNORE}="1"
+ACTION!="remove", SUBSYSTEM=="tty", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="0001|2a0d", ATTRS{product}=="JukeBoxInput", SYMLINK+="jukeboxinput", GROUP="dialout", MODE="0660"

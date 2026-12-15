@@ -96,5 +96,6 @@ bool         source_present(jbi_source_t s);  /* pour le debug */
 uint32_t     source_rate(void);         /* fréquence de la source choisie, 0 = rien */
 bool         source_is_pcm(void);       /* false = flux non-audio sur le S/PDIF */
 bool         source_is_quiet(void);     /* son très faible depuis 10 s */
+uint32_t     source_presses(void);      /* actions sur les boutons de façade depuis le démarrage */
 
 #endif /* JBI_SOURCE_SELECT_H */

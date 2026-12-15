@@ -182,8 +182,9 @@ int host_fmt_status(char *buf, size_t n, const host_status_t *st) {
         json_bool(st->pcm), json_bool(st->quiet));
     put(&o, ",\"present\":");
     put_sources(&o, st->present);
-    put(&o, ",\"host\":{\"recording\":%s,\"rate\":%lu},\"live\":%s",
-        json_bool(st->host_recording), (unsigned long)st->host_rate, json_bool(st->live));
+    put(&o, ",\"host\":{\"recording\":%s,\"rate\":%lu},\"live\":%s,\"presses\":%lu",
+        json_bool(st->host_recording), (unsigned long)st->host_rate, json_bool(st->live),
+        (unsigned long)st->presses);
     return finish(&o);
 }
 

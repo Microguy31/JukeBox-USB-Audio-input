@@ -1,0 +1,19 @@
+# Service jbi : choix de source et profils CamillaDSP pour l'entrée USB RP2350.
+# /etc/systemd/system/jbi.service — voir host/README.fr.md
+[Unit]
+Description=JukeBoxInput : choix de source et profils CamillaDSP
+After=network.target mpd.service camilladsp.service
+
+[Service]
+User=jbi
+Group=jbi
+SupplementaryGroups=dialout
+# /var/lib/jbi (fichier active.yml), lisible par CamillaDSP
+StateDirectory=jbi
+StateDirectoryMode=0755
+ExecStart=/usr/bin/python3 /opt/jbi/jbi_service.py --config /etc/jbi/jbi.yml
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

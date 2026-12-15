@@ -138,6 +138,7 @@ static uint32_t        cur_rate;
 static bool            cur_pcm = true;
 static jbi_source_t    level_src = SRC_NONE;    /* source mesurée par level_meter */
 static jbi_source_t    req_select = SRC_NONE;   /* demandes de l'ordinateur */
+static uint32_t        presses;                 /* actions sur les boutons de façade */
 static int             req_step;
 static int8_t          req_mode = -1;
 
@@ -173,6 +174,7 @@ jbi_source_t source_select_task(void) {
     in.adc_present = i2s_input_rate() != 0;
 
     panel_events_t ev = front_panel_buttons();
+    if (ev.up || ev.down || ev.toggle) presses++;   /* l'ordinateur le voit (status) */
     in.up       = ev.up   || req_step > 0;
     in.down     = ev.down || req_step < 0;
     in.toggle   = ev.toggle;
@@ -241,6 +243,7 @@ jbi_mode_t   source_mode(void)     { return state.mode; }
 uint32_t     source_rate(void)     { return cur_rate; }
 bool         source_is_pcm(void)   { return cur_pcm; }
 bool         source_is_quiet(void) { return level_quiet(); }
+uint32_t     source_presses(void)  { return presses; }
 
 bool source_present(jbi_source_t s) {
     return available(s, MODE_AUTO, &last_in);

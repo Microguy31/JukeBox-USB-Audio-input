@@ -70,6 +70,7 @@ typedef struct {
     bool         host_recording;
     uint32_t     host_rate;
     bool         live;                  /* le son part vers l'hôte */
+    uint32_t     presses;               /* actions sur les boutons de façade (compteur) */
 } host_status_t;
 
 typedef struct {

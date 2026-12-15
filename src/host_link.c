@@ -92,6 +92,7 @@ static host_status_t snapshot(void) {
     st.host_recording = uac1_capture_is_streaming();
     st.host_rate      = uac1_capture_host_rate();
     st.live           = uac1_capture_is_live();
+    st.presses        = source_presses();
     return st;
 }
 
@@ -229,7 +230,12 @@ void host_link_task(void) {
         for (uint32_t i = 0; i < n; i++) {
             char c = buf[i];
             if (c == '\n' || c == '\r') {
-                if (line_too_long) {
+                /* Une ligne JSON est l'un de nos messages, renvoyé par un terminal
+                 * resté en mode « écho » (cat /dev/ttyACM0) : on l'ignore, sinon
+                 * chaque réponse d'erreur reviendrait à son tour, sans fin. */
+                if (line_len && line[0] == '{') {
+                    /* ignorée */
+                } else if (line_too_long) {
                     reply_error("line too long", NULL);
                 } else if (line_len) {
                     line[line_len] = '\0';
