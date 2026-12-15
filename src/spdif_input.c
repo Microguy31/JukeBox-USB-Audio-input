@@ -188,14 +188,14 @@ void spdif_input_task(bool forward) {
         uint32_t got = spdif_rx_read_fifo(&buf, count & ~1u);
         if (got < 2u) break;
         if (forward) {
-            /* Crête du bloc (bits 27..4 = échantillon 24 bits), pour la
-             * détection de son faible. */
-            uint32_t peak = 0;
+            /* Crêtes du bloc par voie (bits 27..4 = échantillon 24 bits ;
+             * gauche puis droite), pour le son faible et le vumètre. */
+            uint32_t peak[2] = { 0, 0 };
             for (uint32_t i = 0; i < got; i++) {
                 uint32_t a = level_abs24(((int32_t)(buf[i] << 4)) >> 8);
-                if (a > peak) peak = a;
+                if (a > peak[i & 1u]) peak[i & 1u] = a;
             }
-            level_feed(peak);
+            level_feed_lr(peak[0], peak[1]);
             uac1_capture_push_spdif(buf, got / 2u);
         }
     }

@@ -19,9 +19,16 @@
 /* ---- Interfaces et endpoint --------------------------------------------- */
 #define ITF_NUM_AC              0
 #define ITF_NUM_AS              1
-#define ITF_NUM_TOTAL           2
+#define ITF_NUM_CDC             2       /* port série de commande : contrôle */
+#define ITF_NUM_CDC_DATA        3       /* ... et données */
+#define ITF_NUM_AUDIO_COUNT     2       /* AC + AS */
+#define ITF_NUM_TOTAL           4
 
 #define CAPTURE_EP_IN           0x81
+#define CDC_EP_NOTIF            0x82
+#define CDC_EP_OUT              0x03
+#define CDC_EP_IN               0x83
+#define CDC_EP_SIZE             64
 
 /* ---- Fréquences annoncées à l'hôte -------------------------------------- */
 #define JBI_NUM_RATES           4       /* 44,1 / 48 / 88,2 / 96 kHz */
@@ -75,10 +82,12 @@
 #define STRID_MANUFACTURER       1
 #define STRID_PRODUCT            2
 #define STRID_SERIAL             3
+#define STRID_CDC                4
 
 /* Lit l'identifiant unique de la flash pour en faire le numéro de série USB
  * (distinct d'une carte à l'autre : utile pour les règles udev). */
 void usb_descriptors_init_serial(void);
+const char *usb_descriptors_serial(void);   /* numéro de série (identifiant de la puce) */
 
 /* Fréquences annoncées, dans l'ordre du descripteur. */
 extern const uint32_t jbi_supported_rates[JBI_NUM_RATES];

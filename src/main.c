@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
- * RP2350 USB digital audio input — v4
+ * RP2350 USB digital audio input — v5
  *
  * Entrée audio numérique USB à base de RP2350 : trois entrées S/PDIF
  * (GP15, GP14, GP26) et une entrée I2S venant d'un ADC WM8782 maître
@@ -16,12 +16,17 @@
  *
  * La LED RGB (GPIO 22) indique l'état, la fréquence et un son très faible :
  * voir status_led.c.
+ *
+ * Un port série USB (CDC) permet à l'ordinateur de suivre l'état et de
+ * choisir la source ; les messages de debug y passent aussi : voir
+ * host_link.c et host_proto.h.
  */
 #include "pico/stdlib.h"
 #include "tusb.h"
 
 #include "config.h"
 #include "front_panel.h"
+#include "host_link.h"
 #include "i2s_input.h"
 #include "source_select.h"
 #include "spdif_input.h"
@@ -63,12 +68,13 @@ static inline void debug_task(void) {}
 /* ------------------------------------------------------------------------ */
 int main(void) {
     stdio_init_all();                   /* UART de debug si activée */
-    JBI_LOG("\nRP2350 USB digital audio input v4\n");
+    JBI_LOG("RP2350 USB digital audio input " JBI_FW_VERSION);
 
     status_led_init();
     usb_descriptors_init_serial();
 
     tud_init(0);                        /* port USB 0 en mode périphérique */
+    host_link_init();                   /* port série de commande */
 
     /* Le S/PDIF utilise les canaux DMA JBI_SPDIF_DMA_CH0/1 ; l'I2S en prend
      * un autre, jamais ceux-là (voir config.h). */
@@ -86,6 +92,7 @@ int main(void) {
         spdif_input_task(source_is_spdif(src));     /* S/PDIF : état + transfert */
         i2s_input_task(source_is_analog(src));      /* ADC : fréquence + transfert */
         status_led_task();                          /* LED : couleur selon l'état */
+        host_link_task();                           /* port série : commandes, état */
         debug_task();
     }
 }

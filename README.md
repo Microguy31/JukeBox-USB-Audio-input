@@ -8,7 +8,7 @@ Typical use: an **input for [CamillaDSP](https://github.com/HEnquist/camilladsp)
 
 Lean firmware built from parts of [DSPi](https://github.com/WeebLabs/DSPi) (USB capture driver, I2S receiver) and [pico_spdif_rx](https://github.com/elehobica/pico_spdif_rx) (S/PDIF receiver).
 
-## Status: v4 — 3 S/PDIF inputs, 4 analog inputs, front panel
+## Status: v5 — 3 S/PDIF inputs, 4 analog inputs, front panel, control from the computer
 
 - 3 S/PDIF (Toslink) inputs on **GP15, GP14 and GP26**. A single decoder follows the selected input (switching takes about half a second); the other inputs are only watched for a signal.
 - 1 **I2S input** for an ADC board running as clock master (WM8782 tested setup below) on **GP27 / GP28 / GP29**; its sample rate is detected automatically.
@@ -17,15 +17,16 @@ Lean firmware built from parts of [DSPi](https://github.com/WeebLabs/DSPi) (USB 
 - **Source selection**: automatic mode (the last S/PDIF source switched on wins) or manual mode; **Up / Down buttons** on GP7 / GP8, both together switch between auto and manual (see *Source selection*).
 - **Front panel LEDs**: one per S/PDIF input (GP6, GP5, GP4) and one per analog input (on its relay pin). Exactly one LED is lit: the selected source.
 - **Low sound warning**: when the selected source has a signal but stays below −60 dBFS for 10 s (a gap between tracks is not enough), the RGB LED gives a brief white flash every 2 s.
+- **Control from the computer**: the board is also a USB serial port. The computer reads the state (selected source, rate, inputs with a signal, low sound…) and the levels, selects the source and the mode, gets the debug messages, and can reboot the board for flashing (see *Control port*). A service for the computer (`host/`) loads the matching CamillaDSP profile for each source, handles MPD as one more source, and comes with a source selector for a web page.
 - **UAC1** USB sound card, 2 channels, **24-bit**, **44.1 / 48 / 88.2 / 96 kHz**, asynchronous endpoint (the board follows the source clock, no resampling).
 - **Bit-transparent**: source samples are passed through unchanged (a 16-bit source arrives zero-padded in the 24-bit format), except the ADC's when its rate is halved.
 - **Safety**:
   - if the host records at a different rate than the source, the board sends **silence** at the requested rate (never audio at the wrong speed);
   - **non-PCM** streams (Dolby Digital, DTS…) are **muted**.
 
-**Tested on the board**: S/PDIF capture, the analog input and the low sound warning. **Not tested yet**: the front panel LEDs, the relays, and several S/PDIF inputs at the same time.
+**Tested on the board**: S/PDIF capture, the analog input and the low sound warning. **Not tested yet**: the front panel LEDs, the relays, several S/PDIF inputs at the same time, and the control port with its service (v5, tested on a PC with simulated hardware only).
 
-Planned next: source selection and status from the computer (USB command).
+Planned next: the dedicated USB ID (1209:2A0D) once pid.codes grants it.
 
 ## Wiring
 
@@ -131,6 +132,50 @@ Source sample rate colour (the rate delivered to the host: an ADC at 88.2 kHz, h
 
 If red and green are swapped, your LED expects R,G,B order: rebuild with `-DJBI_STATUS_LED_RGB_ORDER=ON`.
 
+## Control port
+
+The board is also a **USB serial port** (CDC ACM, no driver needed): `/dev/ttyACM0` on Linux, or the stable name `/dev/serial/by-id/usb-Microguy31_JukeBoxInput_<serial number>-if02`. The baud rate does not matter.
+
+**Commands** are text lines; **replies and events** are JSON lines, each with an `event` field. The board only talks while the port is open (DTR set, as terminal programs do): on opening it sends `info` then `status`, then a `status` line at each change (at most every 100 ms).
+
+| Command | Effect |
+|---|---|
+| `status` | current state (below) |
+| `info` | firmware version, USB ID, serial number, audio format, rates, wired inputs |
+| `stats` | uptime, overflows, buffer underruns, ADC re-framings, messages dropped |
+| `select <input>` | selects `spdif1` … `spdif3`, `analog1` … `analog4` (or `1` … `7`); refused if the input is not wired, or has no signal in auto mode |
+| `next` / `prev` | same as the Up / Down buttons |
+| `mode auto` / `mode manual` | changes the mode |
+| `levels on` / `levels off` | peak levels five times a second (`levels` events, dBFS, left and right) |
+| `log on` / `log off` | debug messages (`log` events); on by default |
+| `bootsel` | reboots into the USB drive used for flashing (no need for the BOOT button) |
+| `help` | list of commands |
+
+Replies: `{"event":"ok","cmd":"select"}`, or `{"event":"error","msg":"input off (auto mode)","detail":"spdif2"}`. A `status` line:
+
+```json
+{"event":"status","mode":"auto","source":"spdif1","rate":44100,"source_rate":44100,"pcm":true,"quiet":false,"present":["spdif1","analog1","analog2"],"host":{"recording":true,"rate":44100},"live":true,"presses":0}
+```
+
+| Field | Meaning |
+|---|---|
+| `mode` | `auto` or `manual` |
+| `source` | selected input |
+| `rate` | rate the computer must record at (0: no signal) |
+| `source_rate` | rate received (88200 when the ADC is delivered at 44100) |
+| `pcm` | `false`: non-PCM stream (muted) |
+| `quiet` | very low sound for 10 s |
+| `present` | inputs selectable in auto mode: S/PDIF inputs with a signal, analog inputs when the ADC has its clocks |
+| `host` | whether the computer is recording, and at which rate |
+| `live` | the sound reaches the computer |
+| `presses` | count of front panel button actions: tells the computer that someone used the buttons |
+
+Other events: `{"event":"levels","peak_db":[-6.0,-120.0]}`, `{"event":"log","msg":"[source] S/PDIF 2 allume"}`.
+
+To try it: `python3 -m serial.tools.miniterm -e /dev/ttyACM0` (package `python3-serial`, quit with Ctrl+]), then type `help`.
+
+**Service for the computer**: [`host/`](host/README.md) holds a Python service (systemd) that loads into CamillaDSP the profile of the selected source at the announced rate, handles MPD as one more source (starting playback switches back to MPD; an S/PDIF source switching on, the board's buttons or the web page take over and pause MPD), and provides a source selector for a web page.
+
 ## Building
 
 Requirements: `cmake`, `ninja` (or `make`), `python3`, `gcc-arm-none-eabi`, and the [pico-sdk](https://github.com/raspberrypi/pico-sdk) with its TinyUSB submodule. Tested with SDK **2.2.0** and **2.3.1**.
@@ -165,7 +210,7 @@ Configuration options (add them to the `cmake -B build …` command):
 | `-DJBI_STATUS_LED_PIN=<gpio>` | 22 | WS2812 RGB status LED (-1 = none) |
 | `-DJBI_STATUS_LED_BRIGHTNESS=<1..255>` | 32 | maximum LED brightness |
 | `-DJBI_STATUS_LED_RGB_ORDER=ON` | OFF | LED in R,G,B order instead of G,R,B |
-| `-DJBI_DEBUG_UART=ON` | OFF | debug messages on UART0 (GP0 = TX, 115200 baud; analog input 4 is then disabled) |
+| `-DJBI_DEBUG_UART=ON` | OFF | debug messages also on UART0 (GP0 = TX, 115200 baud; analog input 4 is then disabled); they always go to the control port |
 | `-DJBI_ADC_88K2_TO_44K1=OFF` | ON | ON: an ADC at 88.2 kHz is delivered at 44.1 kHz (halving filter) |
 | `-DJBI_ADC_96K_TO_48K=ON` | OFF | ON: an ADC at 96 kHz is delivered at 48 kHz (halving filter) |
 
@@ -174,6 +219,8 @@ The halving filter coefficients (`src/halfband_coefs.h`) are generated by `tools
 ## Flashing
 
 Hold the **BOOT** button while plugging the board in: an `RP2350` drive appears. Copy the `.uf2` file to it; the board reboots by itself.
+
+From v5 on, the `bootsel` command on the control port does the same without the button (see *Control port*).
 
 ## Testing on Linux
 
@@ -216,7 +263,9 @@ Hold the **BOOT** button while plugging the board in: an `RP2350` drive appears.
 
 7. **Manual mode and low sound**: press Up and Down together (3 short white flashes): nothing switches by itself any more, and Up / Down go through all seven inputs. Pause the source: after 10 s, the RGB LED gives a brief white flash every 2 s. Press Up and Down together again to go back to auto (1 long flash).
 
-If something goes wrong, build with `-DJBI_DEBUG_UART=ON` and connect a USB-serial adapter to GP0 (TX) and GND: the board reports S/PDIF lock, ADC clocks, sources switched on and off, mode and source changes, the rate requested by the host, and a summary every 5 s (ADC re-framings, overflows, buffer underruns).
+8. **Control port**: `python3 -m serial.tools.miniterm -e /dev/ttyACM0`, then type `status`, `select analog1`, `levels on`… The board answers with JSON lines. Press a button: a `status` line comes at once.
+
+If something goes wrong, open the control port: the board reports (`log` events) S/PDIF lock, ADC clocks, sources switched on and off, mode and source changes, and the rate requested by the host; `stats` gives the counters (ADC re-framings, overflows, buffer underruns). With `-DJBI_DEBUG_UART=ON`, the same messages plus a summary every 5 s also go to UART0 (GP0 = TX, 115200 baud), for problems that happen before USB is up.
 
 **Nicer name in `lsusb`**: `lsusb` shows the name from its USB ID database, i.e. "pid.codes Test PID". To show your own name, add a local udev hwdb entry:
 
@@ -252,10 +301,13 @@ If the LED stays **dim red** in ADC mode, the RP2350 sees no I2S clocks.
 
 The USB serial number is the unique flash ID: it differs from board to board (handy for udev rules). The product name `JukeBoxInput` gives Linux a stable ALSA card name, `hw:JukeBoxInput`.
 
+From v5 on, the board is a composite device: the sound card (interfaces 0 and 1) and the control port (interfaces 2 and 3, `JukeBoxInput control`). If ModemManager is installed, install `host/70-jukeboxinput.rules` so that it leaves the port alone.
+
 ## Version history
 
 | Version | Firmware | What changed |
 |---|---|---|
+| v5 | 0.5.0 | USB control port (serial, JSON): state, source and mode selection, levels, debug messages over USB, reboot for flashing; service for the computer (CamillaDSP profile per source, MPD as a source, web page selector) |
 | v4 | 0.4.0 | 3 S/PDIF inputs, 4 analog inputs with relays, Up / Down buttons, auto / manual modes, front panel LEDs, low sound warning; ADC moved to GP27–29 |
 | v3 | 0.3.0 | ADC at 88.2 kHz delivered at 44.1 kHz (halving filter) |
 | v2 | 0.2.0 | analog input (WM8782 I2S ADC), "ADC forced" switch |

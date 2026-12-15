@@ -236,14 +236,15 @@ void i2s_input_task(bool forward) {
         uint32_t chunk = RING_WORDS - rd;           /* jusqu'à la fin de l'anneau */
         if (chunk > avail) chunk = avail;
         if (forward) {
-            /* Crête du bloc (bits 31..8 = échantillon 24 bits), pour la
-             * détection de son faible : mesurée avant la division par 2. */
-            uint32_t peak = 0;
+            /* Crêtes du bloc par voie (bits 31..8 = échantillon 24 bits ;
+             * gauche puis droite), pour le son faible et le vumètre :
+             * mesurées avant la division par 2. */
+            uint32_t peak[2] = { 0, 0 };
             for (uint32_t i = 0; i < chunk; i++) {
                 uint32_t a = level_abs24((int32_t)ring[rd + i] >> 8);
-                if (a > peak) peak = a;
+                if (a > peak[i & 1u]) peak[i & 1u] = a;
             }
-            level_feed(peak);
+            level_feed_lr(peak[0], peak[1]);
             forward_frames(&ring[rd], chunk / 2u);
         } else {
             decim_running = false;

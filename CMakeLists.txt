@@ -13,6 +13,7 @@ set(PICO_BOARD pico2 CACHE STRING "Carte cible (pico-sdk)")
 include(pico_sdk_import.cmake)
 
 project(jukebox_usb_audio_input C CXX ASM)
+set(JBI_VERSION "0.5.0")
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
 
@@ -54,6 +55,8 @@ add_subdirectory(lib/pico_spdif_rx)
 add_executable(jukebox_usb_audio_input
     src/decim2.c
     src/front_panel.c
+    src/host_link.c
+    src/host_proto.c
     src/i2s_input.c
     src/level_meter.c
     src/main.c
@@ -100,6 +103,7 @@ target_compile_definitions(jukebox_usb_audio_input PRIVATE
     JBI_ANALOG2_PIN=${JBI_ANALOG2_PIN}
     JBI_ANALOG3_PIN=${JBI_ANALOG3_PIN}
     JBI_ANALOG4_PIN=${JBI_ANALOG4_EFFECTIVE}
+    JBI_FW_VERSION="${JBI_VERSION}"
     JBI_RELAY_ACTIVE_LOW=$<BOOL:${JBI_RELAY_ACTIVE_LOW}>
     JBI_STATUS_LED_PIN=${JBI_STATUS_LED_PIN}
     JBI_STATUS_LED_BRIGHTNESS=${JBI_STATUS_LED_BRIGHTNESS}
@@ -129,7 +133,7 @@ else()
 endif()
 
 pico_set_program_name(jukebox_usb_audio_input "JukeBox USB Audio Input")
-pico_set_program_version(jukebox_usb_audio_input "0.4.0")
+pico_set_program_version(jukebox_usb_audio_input "${JBI_VERSION}")
 
 pico_add_extra_outputs(jukebox_usb_audio_input)
 

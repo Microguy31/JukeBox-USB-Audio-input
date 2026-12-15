@@ -78,7 +78,8 @@ uint8_t const *tud_descriptor_device_cb(void) {
                          + 9                 /* AS alt 0               */ \
                          + 9 + 7             /* AS alt 1 + AS_GENERAL  */ \
                          + FORMAT_DESC_LEN   /* format type I          */ \
-                         + 9 + 7)            /* endpoint + CS endpoint */
+                         + 9 + 7             /* endpoint + CS endpoint */ \
+                         + TUD_CDC_DESC_LEN) /* port série de commande */
 
 static uint8_t const desc_configuration[] = {
     /* ---- Configuration ---- */
@@ -96,7 +97,7 @@ static uint8_t const desc_configuration[] = {
      * (démarrage de l'enregistrement) est refusé. */
     8, TUSB_DESC_INTERFACE_ASSOCIATION,
     ITF_NUM_AC,                         /* bFirstInterface */
-    ITF_NUM_TOTAL,                      /* bInterfaceCount : AC + AS */
+    ITF_NUM_AUDIO_COUNT,                /* bInterfaceCount : AC + AS */
     TUSB_CLASS_AUDIO,
     UAC1_SUBCLASS_AUDIOCONTROL,
     0x00,                               /* protocole UAC1 */
@@ -180,6 +181,10 @@ static uint8_t const desc_configuration[] = {
     0x01,                               /* bmAttributes : Sampling Frequency */
     0x00,                               /* bLockDelayUnits */
     U16_LE(0x0000),                     /* wLockDelay */
+
+    /* ---- Interfaces 2 et 3 : port série de commande (CDC ACM, avec IAD) ---- */
+    TUD_CDC_DESCRIPTOR(ITF_NUM_CDC, STRID_CDC, CDC_EP_NOTIF, 8,
+                       CDC_EP_OUT, CDC_EP_IN, CDC_EP_SIZE),
 };
 
 _Static_assert(sizeof(desc_configuration) == CONFIG_TOTAL_LEN,
@@ -197,6 +202,10 @@ uint8_t const *tud_descriptor_configuration_cb(uint8_t index) {
 /* ------------------------------------------------------------------------ */
 static char serial_str[2 * PICO_UNIQUE_BOARD_ID_SIZE_BYTES + 1] = "0000000000000000";
 
+const char *usb_descriptors_serial(void) {
+    return serial_str;
+}
+
 void usb_descriptors_init_serial(void) {
     pico_get_unique_board_id_string(serial_str, sizeof(serial_str));
 }
@@ -205,6 +214,7 @@ static char const *const string_desc[] = {
     [STRID_MANUFACTURER] = JBI_USB_MANUFACTURER,
     [STRID_PRODUCT]      = JBI_USB_PRODUCT,
     [STRID_SERIAL]       = serial_str,
+    [STRID_CDC]          = JBI_USB_CDC_NAME,
 };
 
 static uint16_t desc_str_buf[33];

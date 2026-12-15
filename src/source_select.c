@@ -97,10 +97,14 @@ jbi_source_t source_decide(source_state_t *st, const source_inputs_t *in) {
     }
 
     if (in->toggle) st->mode = (st->mode == MODE_AUTO) ? MODE_MANUAL : MODE_AUTO;
+    if (in->set_mode == MODE_AUTO || in->set_mode == MODE_MANUAL) st->mode = (jbi_mode_t)in->set_mode;
 
     if (st->mode == MODE_AUTO && newest >= 0) {
         /* Une source S/PDIF vient de s'allumer : elle prend la main. */
         st->current = (jbi_source_t)(SRC_SPDIF1 + newest);
+    } else if (in->select != SRC_NONE) {
+        /* Choix direct de l'ordinateur, s'il est possible dans ce mode. */
+        if (available(in->select, st->mode, in)) st->current = in->select;
     } else if (in->up || in->down) {
         /* Source suivante / précédente parmi celles disponibles ; on revient
          * au point de départ si aucune autre ne l'est. */
@@ -133,12 +137,15 @@ static uint32_t        last_poll_ms;
 static uint32_t        cur_rate;
 static bool            cur_pcm = true;
 static jbi_source_t    level_src = SRC_NONE;    /* source mesurée par level_meter */
+static jbi_source_t    req_select = SRC_NONE;   /* demandes de l'ordinateur */
+static uint32_t        presses;                 /* actions sur les boutons de façade */
+static int             req_step;
+static int8_t          req_mode = -1;
 
 void source_select_init(void) {
     state.mode = MODE_AUTO;
 }
 
-#ifdef JBI_DEBUG
 static const char *source_name(jbi_source_t s) {
     static const char *const names[] = {
         "aucune", "S/PDIF 1", "S/PDIF 2", "S/PDIF 3",
@@ -146,7 +153,6 @@ static const char *source_name(jbi_source_t s) {
     };
     return ((unsigned)s <= SRC_LAST) ? names[s] : "?";
 }
-#endif
 
 jbi_source_t source_select_task(void) {
     uint32_t now = to_ms_since_boot(get_absolute_time());
@@ -168,9 +174,15 @@ jbi_source_t source_select_task(void) {
     in.adc_present = i2s_input_rate() != 0;
 
     panel_events_t ev = front_panel_buttons();
-    in.up     = ev.up;
-    in.down   = ev.down;
-    in.toggle = ev.toggle;
+    if (ev.up || ev.down || ev.toggle) presses++;   /* l'ordinateur le voit (status) */
+    in.up       = ev.up   || req_step > 0;
+    in.down     = ev.down || req_step < 0;
+    in.toggle   = ev.toggle;
+    in.select   = req_select;
+    in.set_mode = req_mode;
+    req_select  = SRC_NONE;
+    req_step    = 0;
+    req_mode    = -1;
     last_in = in;
 
     jbi_source_t before      = state.current;
@@ -212,11 +224,26 @@ jbi_source_t source_select_task(void) {
     return src;
 }
 
+void source_request_select(jbi_source_t s) { req_select = s; }
+void source_request_step(int dir)           { req_step = dir; }
+void source_request_mode(jbi_mode_t mode)   { req_mode = (int8_t)mode; }
+
+bool source_exists(jbi_source_t s) {
+    if (source_is_spdif(s))  return spdif_input_exists((uint8_t)source_spdif_index(s));
+    if (source_is_analog(s)) return front_panel_analog_exists(source_analog_index(s));
+    return false;
+}
+
+bool source_can_select(jbi_source_t s) {
+    return available(s, state.mode, &last_in);
+}
+
 jbi_source_t source_selected(void) { return state.current; }
 jbi_mode_t   source_mode(void)     { return state.mode; }
 uint32_t     source_rate(void)     { return cur_rate; }
 bool         source_is_pcm(void)   { return cur_pcm; }
 bool         source_is_quiet(void) { return level_quiet(); }
+uint32_t     source_presses(void)  { return presses; }
 
 bool source_present(jbi_source_t s) {
     return available(s, MODE_AUTO, &last_in);
