@@ -8,7 +8,7 @@ Usage typique : une **entrée pour [CamillaDSP](https://github.com/HEnquist/cami
 
 Firmware épuré, construit à partir de briques de [DSPi](https://github.com/WeebLabs/DSPi) (pilote de capture USB, récepteur I2S) et de [pico_spdif_rx](https://github.com/elehobica/pico_spdif_rx) (récepteur S/PDIF).
 
-## État : v4 — 3 entrées S/PDIF + entrée analogique (ADC I2S)
+## État : v4 — 3 entrées S/PDIF, 4 entrées analogiques, façade
 
 - 3 entrées S/PDIF (Toslink) sur **GP15, GP14 et GP26**. Un seul décodeur suit l'entrée choisie (une bascule prend environ une demi-seconde) ; les autres entrées sont seulement surveillées.
 - 1 **entrée I2S** pour une carte ADC maître de ses horloges (réglages de la carte WM8782 ci-dessous) sur **GP27 / GP28 / GP29** ; sa fréquence est détectée automatiquement.
@@ -22,6 +22,8 @@ Firmware épuré, construit à partir de briques de [DSPi](https://github.com/We
 - **Sécurité** :
   - si l'hôte enregistre à une autre fréquence que la source, le module envoie du **silence** au débit demandé (jamais de son à la mauvaise vitesse) ;
   - un flux **non-PCM** (Dolby Digital, DTS…) est **coupé**.
+
+**Essayé sur la carte** : capture S/PDIF, entrée analogique et alerte son faible. **Pas encore essayé** : LED de façade, relais, et plusieurs entrées S/PDIF en même temps.
 
 Prévu ensuite : choix de la source et état depuis l'ordinateur (commande USB).
 
@@ -249,6 +251,15 @@ Si la LED reste **rouge faible** en mode ADC, le RP2350 ne voit aucune horloge I
 `1209:0001` est l'identifiant **de test** de [pid.codes](https://pid.codes), libre pour un usage privé et la mise au point. Un PID dédié (1209:2A0D) a été demandé à pid.codes.
 
 Le numéro de série USB est l'identifiant unique de la flash : il diffère d'une carte à l'autre (pratique pour des règles udev). Le nom de produit `JukeBoxInput` donne à Linux un nom de carte ALSA stable, `hw:JukeBoxInput`.
+
+## Historique des versions
+
+| Version | Firmware | Nouveautés |
+|---|---|---|
+| v4 | 0.4.0 | 3 entrées S/PDIF, 4 entrées analogiques à relais, boutons Haut / Bas, modes auto / manuel, LED de façade, alerte son faible ; ADC déplacé sur GP27-29 |
+| v3 | 0.3.0 | ADC à 88,2 kHz livré à 44,1 kHz (filtre de division par 2) |
+| v2 | 0.2.0 | entrée analogique (ADC I2S WM8782), interrupteur « ADC forcé » |
+| v1 | 0.1.0 | entrée S/PDIF vers carte son USB, LED RGB d'état |
 
 ## Licence et crédits
 

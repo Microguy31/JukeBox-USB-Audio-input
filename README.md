@@ -8,7 +8,7 @@ Typical use: an **input for [CamillaDSP](https://github.com/HEnquist/camilladsp)
 
 Lean firmware built from parts of [DSPi](https://github.com/WeebLabs/DSPi) (USB capture driver, I2S receiver) and [pico_spdif_rx](https://github.com/elehobica/pico_spdif_rx) (S/PDIF receiver).
 
-## Status: v4 — 3 S/PDIF inputs + analog input (I2S ADC)
+## Status: v4 — 3 S/PDIF inputs, 4 analog inputs, front panel
 
 - 3 S/PDIF (Toslink) inputs on **GP15, GP14 and GP26**. A single decoder follows the selected input (switching takes about half a second); the other inputs are only watched for a signal.
 - 1 **I2S input** for an ADC board running as clock master (WM8782 tested setup below) on **GP27 / GP28 / GP29**; its sample rate is detected automatically.
@@ -22,6 +22,8 @@ Lean firmware built from parts of [DSPi](https://github.com/WeebLabs/DSPi) (USB 
 - **Safety**:
   - if the host records at a different rate than the source, the board sends **silence** at the requested rate (never audio at the wrong speed);
   - **non-PCM** streams (Dolby Digital, DTS…) are **muted**.
+
+**Tested on the board**: S/PDIF capture, the analog input and the low sound warning. **Not tested yet**: the front panel LEDs, the relays, and several S/PDIF inputs at the same time.
 
 Planned next: source selection and status from the computer (USB command).
 
@@ -249,6 +251,15 @@ If the LED stays **dim red** in ADC mode, the RP2350 sees no I2S clocks.
 `1209:0001` is the **test** ID from [pid.codes](https://pid.codes), free for private use and development. A dedicated PID (1209:2A0D) has been requested from pid.codes.
 
 The USB serial number is the unique flash ID: it differs from board to board (handy for udev rules). The product name `JukeBoxInput` gives Linux a stable ALSA card name, `hw:JukeBoxInput`.
+
+## Version history
+
+| Version | Firmware | What changed |
+|---|---|---|
+| v4 | 0.4.0 | 3 S/PDIF inputs, 4 analog inputs with relays, Up / Down buttons, auto / manual modes, front panel LEDs, low sound warning; ADC moved to GP27–29 |
+| v3 | 0.3.0 | ADC at 88.2 kHz delivered at 44.1 kHz (halving filter) |
+| v2 | 0.2.0 | analog input (WM8782 I2S ADC), "ADC forced" switch |
+| v1 | 0.1.0 | S/PDIF input to USB sound card, RGB status LED |
 
 ## License and credits
 
