@@ -1,20 +1,21 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
- * source_select.c — choix de la source : S/PDIF ou ADC (I2S)
+ * source_select.c — choix de la source : 3 entrées S/PDIF et 4 voies
+ * analogiques (relais vers l'ADC), en mode automatique ou manuel.
  *
- * Mode automatique (interrupteur ouvert) : le S/PDIF a la priorité dès qu'il
- * est verrouillé depuis SPDIF_ACQUIRE_MS (même s'il transporte un flux
- * non-PCM : on reste dessus, coupé, avec la LED orange, pour que le problème
- * se voie). Sans signal S/PDIF depuis SPDIF_RELEASE_MS, retour à l'ADC.
- * Les deux délais évitent les bascules intempestives (démarrage d'un lecteur,
- * changement de piste).
+ * Règles : voir source_select.h.
  *
- * Interrupteur fermé (broche à la masse) : ADC forcé.
+ * Un seul décodeur S/PDIF : il est placé sur l'entrée choisie ; les autres
+ * entrées sont seulement surveillées (y a-t-il un signal ?), voir
+ * spdif_input_activity(). Un seul ADC : les relais (front_panel.c) lui
+ * amènent la voie analogique choisie.
  */
 #include "pico/stdlib.h"
 
 #include "config.h"
+#include "front_panel.h"
 #include "i2s_input.h"
+#include "level_meter.h"
 #include "source_select.h"
 #include "spdif_input.h"
 #include "uac1_capture.h"
@@ -23,67 +24,129 @@
 #define POLL_MS  10u
 
 /* ------------------------------------------------------------------------ */
-/* Décision (fonction pure)                                                 */
+/* Fonctions pures (testables sur PC)                                       */
 /* ------------------------------------------------------------------------ */
-jbi_source_t source_decide(source_state_t *st, bool force_adc,
-                           bool spdif_locked, uint32_t now_ms) {
-    if (st->current == SRC_NONE) {              /* démarrage */
-        st->current      = SRC_ADC;
-        st->spdif_locked = spdif_locked;
-        st->since_ms     = now_ms;
+bool presence_update(presence_t *p, bool seen, uint32_t now_ms) {
+    if (seen) {
+        if (!p->active) {
+            p->active       = true;
+            p->active_since = now_ms;
+        }
+        p->last_seen = now_ms;
+    } else {
+        p->active = false;
     }
-    if (spdif_locked != st->spdif_locked) {
-        st->spdif_locked = spdif_locked;
-        st->since_ms     = now_ms;
-    }
-    uint32_t held = now_ms - st->since_ms;
 
-    if (force_adc) {
-        st->current = SRC_ADC;
-    } else if (spdif_locked && held >= SPDIF_ACQUIRE_MS) {
-        st->current = SRC_SPDIF;
-    } else if (!spdif_locked && held >= SPDIF_RELEASE_MS) {
-        st->current = SRC_ADC;
+    bool was = p->present;
+    if (!p->present) {
+        if (p->active && (uint32_t)(now_ms - p->active_since) >= PRESENCE_ACQUIRE_MS) {
+            p->present = true;
+        }
+    } else if (!seen && (uint32_t)(now_ms - p->last_seen) >= PRESENCE_RELEASE_MS) {
+        p->present = false;
     }
-    /* sinon : on garde la source actuelle */
+    return p->present && !was;
+}
+
+/* La source peut-elle être choisie dans ce mode ? */
+static bool available(jbi_source_t s, jbi_mode_t mode, const source_inputs_t *in) {
+    if (source_is_spdif(s)) {
+        int i = source_spdif_index(s);
+        return in->spdif_exists[i] && (mode == MODE_MANUAL || in->present[i]);
+    }
+    if (source_is_analog(s)) {
+        int i = source_analog_index(s);
+        return in->analog_exists[i] && (mode == MODE_MANUAL || in->adc_present);
+    }
+    return false;
+}
+
+static jbi_source_t cycle_next(jbi_source_t s) {
+    return (s >= SRC_LAST || s < SRC_FIRST) ? SRC_FIRST : (jbi_source_t)(s + 1);
+}
+static jbi_source_t cycle_prev(jbi_source_t s) {
+    return (s <= SRC_FIRST || s > SRC_LAST) ? SRC_LAST : (jbi_source_t)(s - 1);
+}
+
+/* Repli (auto) : la dernière S/PDIF allumée encore présente, sinon la
+ * dernière voie analogique choisie. */
+static jbi_source_t fallback(const source_state_t *st, const source_inputs_t *in) {
+    int best = -1;
+    for (int i = 0; i < JBI_NUM_SPDIF; i++) {
+        if (in->spdif_exists[i] && in->present[i] && (best < 0 || st->seq[i] > st->seq[best])) {
+            best = i;
+        }
+    }
+    return best >= 0 ? (jbi_source_t)(SRC_SPDIF1 + best) : st->last_analog;
+}
+
+jbi_source_t source_decide(source_state_t *st, const source_inputs_t *in) {
+    if (st->current == SRC_NONE) {                      /* démarrage */
+        st->current     = SRC_ANA1;
+        st->last_analog = SRC_ANA1;
+    }
+
+    /* Ordre d'allumage, tenu à jour dans les deux modes (pour le repli).
+     * Numérotées de la dernière à la première : à égalité, la première gagne. */
+    int newest = -1;
+    for (int i = JBI_NUM_SPDIF - 1; i >= 0; i--) {
+        if (in->switched_on[i] && in->spdif_exists[i]) {
+            st->seq[i] = ++st->next_seq;
+            newest = i;
+        }
+    }
+
+    if (in->toggle) st->mode = (st->mode == MODE_AUTO) ? MODE_MANUAL : MODE_AUTO;
+
+    if (st->mode == MODE_AUTO && newest >= 0) {
+        /* Une source S/PDIF vient de s'allumer : elle prend la main. */
+        st->current = (jbi_source_t)(SRC_SPDIF1 + newest);
+    } else if (in->up || in->down) {
+        /* Source suivante / précédente parmi celles disponibles ; on revient
+         * au point de départ si aucune autre ne l'est. */
+        jbi_source_t s = st->current;
+        for (int n = SRC_FIRST; n <= SRC_LAST; n++) {
+            s = in->up ? cycle_next(s) : cycle_prev(s);
+            if (available(s, st->mode, in)) {
+                st->current = s;
+                break;
+            }
+        }
+    }
+
+    /* Auto : la source choisie a disparu -> repli. */
+    if (st->mode == MODE_AUTO && !available(st->current, MODE_AUTO, in)) {
+        st->current = fallback(st, in);
+    }
+
+    if (source_is_analog(st->current)) st->last_analog = st->current;
     return st->current;
 }
 
 /* ------------------------------------------------------------------------ */
-/* Interrupteur + mise à jour de la carte son                               */
+/* Lecture des entrées, sorties                                             */
 /* ------------------------------------------------------------------------ */
-static int            force_pin = -1;
-static bool           forced;           /* état stable de l'interrupteur */
-static bool           raw_last;
-static uint8_t        raw_count;
-static source_state_t state;
-static uint32_t       last_poll_ms;
-static uint32_t       cur_rate;
-static bool           cur_pcm = true;
+static presence_t      presence[JBI_NUM_SPDIF];
+static source_state_t  state;
+static source_inputs_t last_in;
+static uint32_t        last_poll_ms;
+static uint32_t        cur_rate;
+static bool            cur_pcm = true;
+static jbi_source_t    level_src = SRC_NONE;    /* source mesurée par level_meter */
 
-void source_select_init(int pin) {
-    force_pin = pin;
-    if (force_pin >= 0) {
-        gpio_init((uint)force_pin);
-        gpio_set_dir((uint)force_pin, GPIO_IN);
-        gpio_pull_up((uint)force_pin);  /* ouvert = 1 = auto, fermé = 0 = ADC */
-    }
+void source_select_init(void) {
+    state.mode = MODE_AUTO;
 }
 
-static void read_switch(void) {
-    if (force_pin < 0) return;
-    bool closed = !gpio_get((uint)force_pin);
-    if (closed == raw_last) {
-        if (raw_count < SWITCH_DEBOUNCE) raw_count++;
-    } else {
-        raw_last  = closed;
-        raw_count = 1;
-    }
-    if (raw_count >= SWITCH_DEBOUNCE && forced != closed) {
-        forced = closed;
-        JBI_LOG("[source] interrupteur : %s\n", forced ? "ADC force" : "auto");
-    }
+#ifdef JBI_DEBUG
+static const char *source_name(jbi_source_t s) {
+    static const char *const names[] = {
+        "aucune", "S/PDIF 1", "S/PDIF 2", "S/PDIF 3",
+        "analogique 1", "analogique 2", "analogique 3", "analogique 4",
+    };
+    return ((unsigned)s <= SRC_LAST) ? names[s] : "?";
 }
+#endif
 
 jbi_source_t source_select_task(void) {
     uint32_t now = to_ms_since_boot(get_absolute_time());
@@ -92,27 +155,69 @@ jbi_source_t source_select_task(void) {
     }
     last_poll_ms = now;
 
-    read_switch();
-
-    jbi_source_t before = state.current;
-    jbi_source_t src = source_decide(&state, forced, spdif_input_rate() != 0, now);
-    if (src != before) {
-        JBI_LOG("[source] -> %s\n", src == SRC_SPDIF ? "S/PDIF" : "ADC");
+    source_inputs_t in = { 0 };
+    for (int i = 0; i < JBI_NUM_SPDIF; i++) {
+        in.spdif_exists[i] = spdif_input_exists((uint8_t)i);
+        bool seen = spdif_input_activity((uint8_t)i);
+        in.switched_on[i] = presence_update(&presence[i], seen, now);
+        in.present[i]     = presence[i].present;
+        if (in.switched_on[i]) JBI_LOG("[source] S/PDIF %d allume\n", i + 1);
+        if (!in.present[i] && last_in.present[i]) JBI_LOG("[source] S/PDIF %d eteint\n", i + 1);
     }
+    for (int i = 0; i < JBI_NUM_ANALOG; i++) in.analog_exists[i] = front_panel_analog_exists(i);
+    in.adc_present = i2s_input_rate() != 0;
 
-    if (src == SRC_SPDIF) {
-        cur_rate = spdif_input_rate();
-        cur_pcm  = spdif_input_is_pcm();
+    panel_events_t ev = front_panel_buttons();
+    in.up     = ev.up;
+    in.down   = ev.down;
+    in.toggle = ev.toggle;
+    last_in = in;
+
+    jbi_source_t before      = state.current;
+    jbi_mode_t   mode_before = state.mode;
+    jbi_source_t src = source_decide(&state, &in);
+    if (state.mode != mode_before) {
+        JBI_LOG("[source] mode %s\n", state.mode == MODE_AUTO ? "auto" : "manuel");
+    }
+    if (src != before) JBI_LOG("[source] -> %s\n", source_name(src));
+    (void)mode_before;
+    (void)before;
+
+    /* Façade : LED et relais ; son coupé pendant la commutation des relais. */
+    bool muted = front_panel_show(src, now);
+
+    /* Le décodeur S/PDIF suit la source choisie (une seule entrée décodée). */
+    if (source_is_spdif(src)) {
+        int idx = source_spdif_index(src);
+        spdif_input_select((uint8_t)idx);
+        bool on_it = spdif_input_selected() == idx;
+        cur_rate = on_it ? spdif_input_rate() : 0;
+        cur_pcm  = on_it ? spdif_input_is_pcm() : true;
     } else {
         cur_rate = i2s_input_rate();
         cur_pcm  = true;
     }
+
+    /* Niveau sonore : mesuré sur la source écoutée, repris à zéro à chaque
+     * changement de source. */
+    if (src != level_src) {
+        level_src = src;
+        level_reset(now);
+    }
+    level_tick(now);
+
     uac1_capture_set_source((uint8_t)src, cur_rate,
-                            cur_rate != 0 && cur_pcm && jbi_rate_is_supported(cur_rate));
+                            cur_rate != 0 && cur_pcm && !muted &&
+                            jbi_rate_is_supported(cur_rate));
     return src;
 }
 
 jbi_source_t source_selected(void) { return state.current; }
-bool         source_forced(void)   { return forced; }
+jbi_mode_t   source_mode(void)     { return state.mode; }
 uint32_t     source_rate(void)     { return cur_rate; }
 bool         source_is_pcm(void)   { return cur_pcm; }
+bool         source_is_quiet(void) { return level_quiet(); }
+
+bool source_present(jbi_source_t s) {
+    return available(s, MODE_AUTO, &last_in);
+}

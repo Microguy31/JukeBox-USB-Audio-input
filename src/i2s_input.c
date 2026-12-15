@@ -32,6 +32,7 @@
 #include "config.h"
 #include "decim2.h"
 #include "i2s_input.h"
+#include "level_meter.h"
 #include "uac1_capture.h"
 #include "usb_descriptors.h"
 
@@ -235,6 +236,14 @@ void i2s_input_task(bool forward) {
         uint32_t chunk = RING_WORDS - rd;           /* jusqu'à la fin de l'anneau */
         if (chunk > avail) chunk = avail;
         if (forward) {
+            /* Crête du bloc (bits 31..8 = échantillon 24 bits), pour la
+             * détection de son faible : mesurée avant la division par 2. */
+            uint32_t peak = 0;
+            for (uint32_t i = 0; i < chunk; i++) {
+                uint32_t a = level_abs24((int32_t)ring[rd + i] >> 8);
+                if (a > peak) peak = a;
+            }
+            level_feed(peak);
             forward_frames(&ring[rd], chunk / 2u);
         } else {
             decim_running = false;

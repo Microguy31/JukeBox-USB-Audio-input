@@ -17,6 +17,9 @@
  *   clignote lentement          l'hôte n'enregistre pas
  *   alterne avec du rouge       l'hôte enregistre à une autre fréquence
  *                               que la source : il reçoit du silence
+ *   + éclair blanc bref         son très faible depuis 10 s (toutes les 2 s)
+ *
+ *   Bascule auto / manuel : 1 éclair blanc long = auto, 3 courts = manuel.
  *
  * La LED est pilotée par une machine à états du PIO1 (le PIO0 est réservé au
  * récepteur S/PDIF). On ne lui envoie une couleur que lorsqu'elle change.
@@ -62,6 +65,16 @@ rgb_t status_led_color(const status_t *st, uint32_t ms) {
     if (st->usb_suspended) {
         return COL_OFF;
     }
+    /* Annonce du mode : n éclairs, puis une pause éteinte. */
+    if (st->flash_count) {
+        uint32_t period = st->flash_long ? FLASH_LONG_PERIOD_MS : FLASH_SHORT_PERIOD_MS;
+        uint32_t on_ms  = st->flash_long ? FLASH_LONG_ON_MS : FLASH_SHORT_ON_MS;
+        uint32_t lit    = st->flash_count * period;
+        if (st->flash_ms < lit + FLASH_PAUSE_MS) {
+            bool on = st->flash_ms < lit && (st->flash_ms % period) < on_ms;
+            return on ? COL_WHITE : COL_OFF;
+        }
+    }
     if (!st->usb_mounted) {
         return blink(ms, 1000) ? COL_WHITE : COL_OFF;
     }
@@ -70,6 +83,9 @@ rgb_t status_led_color(const status_t *st, uint32_t ms) {
     }
     if (!st->src_pcm) {
         return blink(ms, 200) ? COL_ORANGE : COL_OFF;
+    }
+    if (st->quiet && (ms % QUIET_PERIOD_MS) < QUIET_ON_MS) {
+        return COL_WHITE;               /* signal là, mais son très faible */
     }
 
     rgb_t c = rate_color(st->src_rate);
@@ -98,6 +114,11 @@ rgb_t status_led_color(const status_t *st, uint32_t ms) {
 static uint     led_sm;
 static uint32_t last_word = 0xFFFFFFFFu;    /* force le premier envoi */
 static uint32_t last_refresh_ms;
+static bool     mode_known;
+static jbi_mode_t shown_mode;               /* mode déjà annoncé */
+static uint8_t  flash_count;
+static bool     flash_long;
+static uint32_t flash_start_ms;
 
 /* Applique la luminosité maximale (JBI_STATUS_LED_BRIGHTNESS sur 255). */
 static inline uint8_t scale(uint8_t v) {
@@ -143,6 +164,24 @@ void status_led_task(void) {
     if ((uint32_t)(ms - last_refresh_ms) < LED_REFRESH_MS) return;
     last_refresh_ms = ms;
 
+    /* Bascule auto / manuel (pas au démarrage) : on l'annonce. */
+    jbi_mode_t mode = source_mode();
+    if (!mode_known) {
+        mode_known = true;
+        shown_mode = mode;
+    } else if (mode != shown_mode) {
+        shown_mode     = mode;
+        flash_long     = (mode == MODE_AUTO);
+        flash_count    = flash_long ? 1u : 3u;
+        flash_start_ms = ms;
+    }
+    if (flash_count) {
+        uint32_t period = flash_long ? FLASH_LONG_PERIOD_MS : FLASH_SHORT_PERIOD_MS;
+        if ((uint32_t)(ms - flash_start_ms) >= flash_count * period + FLASH_PAUSE_MS) {
+            flash_count = 0;                    /* annonce terminée */
+        }
+    }
+
     status_t st = {
         .usb_mounted    = tud_mounted(),
         .usb_suspended  = tud_suspended(),
@@ -150,6 +189,10 @@ void status_led_task(void) {
         .src_pcm        = source_is_pcm(),
         .host_recording = uac1_capture_is_streaming(),
         .host_rate      = uac1_capture_host_rate(),
+        .quiet          = source_is_quiet(),
+        .flash_count    = flash_count,
+        .flash_long     = flash_long,
+        .flash_ms       = ms - flash_start_ms,
     };
     led_show(status_led_color(&st, ms));
 }
